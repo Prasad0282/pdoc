@@ -1,0 +1,15 @@
+node_modules
+.next
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.vercel
+.impeccable
+
+# Google service-account keys — NEVER commit
+website-*.json
+*service-account*.json
+*-*-*.json
