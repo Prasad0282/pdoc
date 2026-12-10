@@ -165,7 +165,13 @@ export default function Admin() {
                   </div>
                   <div className="field">
                     <label htmlFor="a-access">Access</label>
-                    <input id="a-access" placeholder="all" value={access} onChange={(e) => setAccess(e.target.value)} disabled={full} />
+                    <select id="a-access" value={access} onChange={(e) => setAccess(e.target.value)} disabled={full}>
+                      <option value="all">All items</option>
+                      <option value="bill">Bills only</option>
+                      <option value="file">Files only</option>
+                      <option value="id">IDs &amp; numbers</option>
+                      <option value="note">Notes only</option>
+                    </select>
                   </div>
                 </div>
                 {full && <p className="item-sub" style={{ whiteSpace: "normal" }}>3 users are already active — disable one before adding another.</p>}

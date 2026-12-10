@@ -128,6 +128,9 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
     folder: "M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Z",
     share: "M12 15V4m0 0-3.5 3.5M12 4l3.5 3.5M6 12H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1",
     eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Zm9.5 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+    refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5",
+    sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
+    moon: "M20 14.5A8 8 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z",
   };
   const fill: Record<string, string> = { "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" };
   if (name in fill)
@@ -439,6 +442,7 @@ function Composer({
   const [file, setFile] = useState<File | null>(init?.file ?? null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const valueLabel = type === "id" ? "Value / number" : type === "bill" ? "Notes (optional)" : "Notes";
 
@@ -548,9 +552,12 @@ function Composer({
 
         {!existing && (
           <div className="field">
-            <label htmlFor="c-file">Attach file (optional)</label>
+            <label>Attach file (optional)</label>
             {file && <div className="item-sub" style={{ whiteSpace: "normal" }}>📎 {file.name} — <button type="button" className="ghost" style={{ padding: 0, minHeight: 0, color: "var(--accent)" }} onClick={() => setFile(null)}>remove</button></div>}
-            <input id="c-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <button type="button" className="file-btn" onClick={() => fileInput.current?.click()}>
+              <Icon name="upload" size={18} /> {file ? "Choose a different file" : "Choose a file"}
+            </button>
+            <input ref={fileInput} type="file" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </div>
         )}
 
@@ -736,6 +743,8 @@ export default function App() {
   const [composeInit, setComposeInit] = useState<{ file?: File; type?: string; folder?: string; title?: string }>({});
   const [detail, setDetail] = useState<Doc | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
 
@@ -765,6 +774,28 @@ export default function App() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const sync = useCallback(async () => {
+    setSyncing(true);
+    await load();
+    setSyncing(false);
+  }, [load]);
+
+  useEffect(() => {
+    setTheme((document.documentElement.dataset.theme as "light" | "dark") || "light");
+  }, []);
+  const toggleTheme = useCallback(() => {
+    setTheme((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem("theme", next);
+      } catch {
+        /* storage blocked (private mode) — theme still applies this session */
+      }
+      return next;
+    });
+  }, []);
 
   const patchDoc = useCallback(
     async (id: string, body: Partial<Doc>) => {
@@ -846,6 +877,14 @@ export default function App() {
               </button>
             )}
           </div>
+          <button
+            className={`icon-btn${syncing ? " spin" : ""}`}
+            onClick={sync}
+            aria-label="Refresh"
+            disabled={syncing}
+          >
+            <Icon name="refresh" size={21} />
+          </button>
           <button className="avatar" onClick={() => setMenu(true)} aria-label="Account menu" aria-haspopup="menu">
             {initial}
           </button>
@@ -853,6 +892,7 @@ export default function App() {
       </header>
 
       <main className="app-body">
+        <div className="view" key={loading ? "load" : err ? "err" : results ? "search" : tab}>
         {loading ? (
           <div className="skeleton">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -895,6 +935,7 @@ export default function App() {
         ) : (
           <VaultView docs={docs} query="" onOpen={setDetail} />
         )}
+        </div>
       </main>
 
       <nav className="tabbar">
@@ -930,6 +971,9 @@ export default function App() {
             {role === "admin" && (
               <a className="menu-item" href="/admin" role="menuitem"><Icon name="gear" size={18} /> Admin panel</a>
             )}
+            <button className="menu-item" onClick={toggleTheme} role="menuitem">
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} /> {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
             <button className="menu-item" onClick={logout} role="menuitem"><Icon name="logout" size={18} /> Sign out</button>
           </div>
         </>
