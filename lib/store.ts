@@ -122,6 +122,12 @@ export async function saveRefreshEnc(email: string, enc: string): Promise<void> 
 }
 
 // ---- Audit (append-only) ----
+// Neutralize spreadsheet formula execution on CSV/XLSX export of attacker-controlled free
+// text (e.g. a crafted User-Agent). Google Sheets stores RAW values inertly, but Excel runs
+// a cell that starts with = + - @ on open. Only applied to low-trust audit fields so it never
+// corrupts user document content (a note legitimately may start with "=").
+const deFormula = (s: string) => (/^[=+\-@\t\r]/.test(s) ? "'" + s : s);
+
 export async function appendAudit(e: {
   email: string;
   event: AuditEvent;
@@ -134,7 +140,7 @@ export async function appendAudit(e: {
     e.email,
     e.event,
     e.detail ?? "",
-    e.ip ?? "",
-    e.user_agent ?? "",
+    deFormula(e.ip ?? ""),
+    deFormula(e.user_agent ?? ""),
   ]);
 }

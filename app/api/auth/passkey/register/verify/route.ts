@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
-import { invalidateCreds } from "@/lib/cache";
+import { credentialsFor, invalidateCreds } from "@/lib/cache";
 import { clientIp } from "@/lib/ratelimit";
 import { getSession } from "@/lib/session";
 import { addCredential, appendAudit } from "@/lib/store";
@@ -31,6 +31,12 @@ export async function POST(req: NextRequest) {
   const challenge = session.challenge;
   const email = session.email;
   const ua = req.headers.get("user-agent") ?? "";
+
+  // Mirror the options-side guard (never trust the client to have honored it): a user who
+  // already has a passkey cannot self-enroll another at google_ok — admin-only from here.
+  if ((await credentialsFor(email)).length > 0) {
+    return NextResponse.json({ error: "device already enrolled" }, { status: 409 });
+  }
 
   const body = (await req.json()) as RegistrationResponseJSON;
   session.challenge = undefined;

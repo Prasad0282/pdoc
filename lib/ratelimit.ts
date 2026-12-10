@@ -23,6 +23,16 @@ export async function rateLimit(key: string): Promise<boolean> {
 }
 
 export function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  return (xff?.split(",")[0] ?? "").trim() || "unknown";
+  const h = (k: string) => (req.headers.get(k) ?? "").split(",")[0]!.trim();
+  // Only headers our edge/platform overwrites per-request are trustworthy. The leftmost
+  // x-forwarded-for value is client-controlled (Vercel/Cloudflare append the real IP after
+  // it), so trusting it lets an attacker rotate it to evade per-IP rate limits. Prefer the
+  // authoritative headers; x-forwarded-for is a last-resort dev fallback only.
+  return (
+    h("cf-connecting-ip") ||
+    h("x-vercel-forwarded-for") ||
+    h("x-real-ip") ||
+    h("x-forwarded-for") ||
+    "unknown"
+  );
 }

@@ -9,6 +9,19 @@ const SESSION_COOKIE = "pd_session";
 // Inlined at build time by Next. mTLS is enforced only when Cloudflare is in front.
 const ENFORCE_MTLS = process.env.ENFORCE_MTLS === "true";
 const MTLS_HEADER = process.env.MTLS_VERIFIED_HEADER || "x-pocketdocs-client-verified";
+// Secret that ONLY our Cloudflare edge injects (and strips from inbound requests). Proves a
+// request actually transited the edge — the cert-verdict header alone is spoofable because
+// the origin (*.vercel.app) is publicly reachable. REQUIRED whenever ENFORCE_MTLS is on.
+const EDGE_SECRET = process.env.EDGE_SECRET || "";
+const EDGE_SECRET_HEADER = "x-edge-secret";
+
+// Constant-time compare so the edge secret isn't recoverable via response timing.
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
 // Paths reachable before ANY session cookie exists. Everything else (incl. the passkey
 // endpoints, which run after Google sets the google_ok cookie) requires a cookie.
@@ -25,10 +38,15 @@ function isPublic(path: string): boolean {
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Layer 0: device gate. Cheap header presence check — the real cert verification
-  // happens at the Cloudflare edge; here we only trust its verdict header.
-  if (ENFORCE_MTLS && req.headers.get(MTLS_HEADER) !== "SUCCESS") {
-    return new NextResponse("client certificate required", { status: 403 });
+  // Layer 0: device gate. Real cert verification happens at the Cloudflare edge; here we
+  // require BOTH its verdict header AND the edge secret. Fail closed: if EDGE_SECRET isn't
+  // configured, enforcement blocks everything rather than trusting a spoofable header.
+  if (ENFORCE_MTLS) {
+    const certOk = req.headers.get(MTLS_HEADER) === "SUCCESS";
+    const edgeOk = EDGE_SECRET !== "" && safeEqual(req.headers.get(EDGE_SECRET_HEADER) ?? "", EDGE_SECRET);
+    if (!certOk || !edgeOk) {
+      return new NextResponse("client certificate required", { status: 403 });
+    }
   }
 
   if (isPublic(pathname)) return NextResponse.next();
