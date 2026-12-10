@@ -13,7 +13,9 @@ const csp = [
   "object-src 'none'",
   "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval' lets the in-house scanner instantiate its self-hosted opencv.js
+  // WASM (/vendor/opencv.js). WASM-only — does NOT re-enable JS eval in production.
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
   "connect-src 'self'",
 ].join("; ");
 
@@ -23,7 +25,9 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "no-referrer" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  // camera=(self): the scanner uses getUserMedia on our own origin only (still blocks
+  // cross-origin iframes). mic/geo/payment stay fully disabled.
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 

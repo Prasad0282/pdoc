@@ -52,7 +52,7 @@ export default function Unlock() {
   }, [run]);
 
   return (
-    <div>
+    <main className="wrap">
       <h1>Unlock</h1>
       {msg && <p>{msg}</p>}
       {err && (
@@ -63,6 +63,6 @@ export default function Unlock() {
           </button>
         </div>
       )}
-    </div>
+    </main>
   );
 }

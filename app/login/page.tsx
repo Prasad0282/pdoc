@@ -12,7 +12,7 @@ const MESSAGES: Record<string, string> = {
 function Login() {
   const err = useSearchParams().get("error");
   return (
-    <div>
+    <main className="wrap">
       <h1>Pocket Docs</h1>
       <p className="muted">Sign in with an allow-listed Google account, then unlock with your device passkey.</p>
       {err && <p className="err">{MESSAGES[err] ?? "Sign-in error."}</p>}
@@ -21,7 +21,7 @@ function Login() {
           <button className="primary">Sign in with Google</button>
         </a>
       </p>
-    </div>
+    </main>
   );
 }
 
