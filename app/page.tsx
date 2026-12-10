@@ -1,6 +1,8 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { useLang } from "./i18n";
+import { LangToggle } from "./LangToggle";
 
 // Scanner pulls in opencv + jsPDF — load it only when opened, never on the fast main path.
 const Scanner = dynamic(() => import("./scanner"), { ssr: false });
@@ -103,6 +105,57 @@ async function shareDoc(d: Doc, toast: (m: string) => void) {
 // Long-press / right-click a row anywhere → quick actions, without opening the full sheet.
 const RowActions = createContext<((d: Doc) => void) | null>(null);
 
+// i18n: the dictionary + language hook live in ./i18n (shared with /login and /admin).
+// Child components read `t` from this context; App sources it from useLang() and provides it.
+const Lang = createContext<(s: string) => string>((s) => s);
+const useT = () => useContext(Lang);
+
+// ---------------------------------------------------------------- folders
+// Folders are real objects stored as marker docs (type "folder"): title = leaf name,
+// folder = parent path. An item's `folder` is the full "/"-joined path of its folder.
+const folderPathOf = (d: Doc) => (d.folder ? `${d.folder}/${d.title}` : d.title);
+
+type FolderNode = { path: string; name: string; folders: FolderNode[]; items: Doc[] };
+
+function buildTree(docs: Doc[]): FolderNode {
+  const paths = new Set<string>();
+  const items: Doc[] = [];
+  for (const d of docs) {
+    if (d.type === "folder") paths.add(folderPathOf(d));
+    else {
+      items.push(d);
+      if (d.folder) paths.add(d.folder);
+    }
+  }
+  // make sure every ancestor path exists so nesting always renders
+  for (const p of [...paths]) {
+    const parts = p.split("/");
+    for (let i = 1; i < parts.length; i++) paths.add(parts.slice(0, i).join("/"));
+  }
+  const root: FolderNode = { path: "", name: "", folders: [], items: [] };
+  const byPath = new Map<string, FolderNode>([["", root]]);
+  for (const p of [...paths].sort()) {
+    const parts = p.split("/");
+    const node: FolderNode = { path: p, name: parts.at(-1) ?? p, folders: [], items: [] };
+    byPath.set(p, node);
+    (byPath.get(parts.slice(0, -1).join("/")) ?? root).folders.push(node);
+  }
+  for (const it of items) (byPath.get(it.folder) ?? root).items.push(it);
+  return root;
+}
+
+// Every folder path that exists, for the move picker and the composer's folder list.
+function allFolderPaths(docs: Doc[]): string[] {
+  const paths = new Set<string>();
+  for (const d of docs) {
+    const p = d.type === "folder" ? folderPathOf(d) : d.folder;
+    if (!p) continue;
+    const parts = p.split("/");
+    for (let i = 1; i <= parts.length; i++) paths.add(parts.slice(0, i).join("/"));
+  }
+  return [...paths].sort();
+}
+
 // ---------------------------------------------------------------- icons
 function Icon({ name, size = 24 }: { name: string; size?: number }) {
   const p: Record<string, string> = {
@@ -131,8 +184,14 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
     refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5",
     sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
     moon: "M20 14.5A8 8 0 0 1 9.5 4 7 7 0 1 0 20 14.5Z",
+    download: "M12 4v10m0 0-4-4m4 4 4-4M5 16v2a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2",
+    move: "M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3",
+    "chevron-r": "M9 6l6 6-6 6",
   };
-  const fill: Record<string, string> = { "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" };
+  const fill: Record<string, string> = {
+    "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
+    dots: "M12 5a1.7 1.7 0 1 0 0 3.4A1.7 1.7 0 0 0 12 5Zm0 5.3a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm0 5.3a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z",
+  };
   if (name in fill)
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -148,9 +207,10 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
 
 // ---------------------------------------------------------------- shared row
 function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
+  const t = useT();
   const tm = typeMeta(d.type);
   const due = dueInfo(d.due_date);
-  const sub = [tm.label, d.folder, d.tags.join(", ")].filter(Boolean).join(" · ");
+  const sub = [t(tm.label), d.folder, d.tags.join(", ")].filter(Boolean).join(" · ");
   const onQuick = useContext(RowActions);
   const timer = useRef<number | undefined>(undefined);
   const fired = useRef(false);
@@ -164,11 +224,22 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   };
   const cancelHold = () => window.clearTimeout(timer.current);
   return (
-    <button
+    <div
       className="item"
+      role="button"
+      tabIndex={0}
       onClick={() => {
-        if (fired.current) return; // long-press already handled it
+        if (fired.current) {
+          fired.current = false; // long-press already handled it
+          return;
+        }
         onOpen(d);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(d);
+        }
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -190,17 +261,30 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
       <span className="item-right">
         {d.amount != null && <span className="amount">{money(d.amount)}</span>}
         {d.done ? (
-          <span className="badge paid">{d.type === "bill" ? "Paid" : "Done"}</span>
+          <span className="badge paid">{t(d.type === "bill" ? "Paid" : "Done")}</span>
         ) : (
-          due && <span className={`badge ${due.cls}`}>{due.label}</span>
+          due && <span className={`badge ${due.cls}`}>{t(due.label)}</span>
         )}
       </span>
-    </button>
+      {onQuick && (
+        <button
+          className="item-dots"
+          aria-label="Actions"
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuick(d);
+          }}
+        >
+          <Icon name="dots" size={18} />
+        </button>
+      )}
+    </div>
   );
 }
 
 // ---------------------------------------------------------------- HOME
 function HomeView({ docs, onOpen, onAdd }: { docs: Doc[]; onOpen: (d: Doc) => void; onAdd: () => void }) {
+  const t = useT();
   const open = docs.filter((d) => d.due_date && !d.done);
   const overdue = open.filter((d) => (daysUntil(d.due_date) ?? 0) < 0).sort(byDue);
   const soon = open
@@ -222,10 +306,10 @@ function HomeView({ docs, onOpen, onAdd }: { docs: Doc[]; onOpen: (d: Doc) => vo
     return (
       <div className="empty">
         <div className="big">🗂️</div>
-        <h2>Your pocket vault is empty</h2>
-        <p>Save a bill, a file, or an ID you need to find fast.</p>
+        <h2>{t("Your pocket vault is empty")}</h2>
+        <p>{t("Save a bill, a file, or an ID you need to find fast.")}</p>
         <p style={{ marginTop: "1rem" }}>
-          <button className="primary" onClick={onAdd}>Add your first item</button>
+          <button className="primary" onClick={onAdd}>{t("Add your first item")}</button>
         </p>
       </div>
     );
@@ -235,20 +319,20 @@ function HomeView({ docs, onOpen, onAdd }: { docs: Doc[]; onOpen: (d: Doc) => vo
       {(overdue.length > 0 || soon.length > 0) && (
         <div className="summary">
           <div className={`stat${overdue.length ? " alert" : ""}`}>
-            <div className="k">Overdue</div>
+            <div className="k">{t("Overdue")}</div>
             <div className="v">{overdue.length}</div>
           </div>
           <div className="stat">
-            <div className="k">Due this week</div>
+            <div className="k">{t("Due this week")}</div>
             <div className="v">{dueSum > 0 ? money(dueSum) : soon.length + overdue.length}</div>
           </div>
         </div>
       )}
 
-      <Section title="Overdue" items={overdue} onOpen={onOpen} />
-      <Section title="Due soon" items={soon} onOpen={onOpen} />
-      <Section title="Starred" items={starred} onOpen={onOpen} />
-      <Section title="Recent" items={recent} onOpen={onOpen} />
+      <Section title={t("Overdue")} items={overdue} onOpen={onOpen} />
+      <Section title={t("Due soon")} items={soon} onOpen={onOpen} />
+      <Section title={t("Starred")} items={starred} onOpen={onOpen} />
+      <Section title={t("Recent")} items={recent} onOpen={onOpen} />
     </>
   );
 }
@@ -271,27 +355,28 @@ function Section({ title, items, onOpen }: { title: string; items: Doc[]; onOpen
 }
 
 // ---------------------------------------------------------------- CALENDAR
-function CalendarView({ docs, onOpen }: { docs: Doc[]; onOpen: (d: Doc) => void }) {
+function CalendarView({ items, onOpen, onMove }: { items: Doc[]; onOpen: (d: Doc) => void; onMove: (d: Doc) => void }) {
+  const t = useT();
   const today = startOfToday();
   const [cur, setCur] = useState(() => ({ y: today.getFullYear(), m: today.getMonth() }));
-  const [sel, setSel] = useState(() => keyOf(today.getFullYear(), today.getMonth(), today.getDate()));
+  const [pop, setPop] = useState<string | null>(null);
 
   const byDay = useMemo(() => {
     const map: Record<string, Doc[]> = {};
-    for (const d of docs) {
+    for (const d of items) {
       if (!d.due_date) continue;
       const k = d.due_date.slice(0, 10);
       (map[k] ??= []).push(d);
     }
     return map;
-  }, [docs]);
+  }, [items]);
 
   const first = new Date(cur.y, cur.m, 1).getDay();
   const days = new Date(cur.y, cur.m + 1, 0).getDate();
   const todayKey = keyOf(today.getFullYear(), today.getMonth(), today.getDate());
   const monthName = new Date(cur.y, cur.m, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
-  const monthTotal = docs.reduce((s, d) => {
+  const monthTotal = items.reduce((s, d) => {
     const dt = parseDate(d.due_date);
     return dt && dt.getFullYear() === cur.y && dt.getMonth() === cur.m ? s + (d.amount ?? 0) : s;
   }, 0);
@@ -301,8 +386,8 @@ function CalendarView({ docs, onOpen }: { docs: Doc[]; onOpen: (d: Doc) => void 
     setCur({ y: d.getFullYear(), m: d.getMonth() });
   };
 
-  const selItems = (byDay[sel] ?? []).slice().sort((a, b) => Number(a.done) - Number(b.done));
-  const selDate = parseDate(sel);
+  const popItems = pop ? (byDay[pop] ?? []).slice().sort((a, b) => Number(a.done) - Number(b.done)) : [];
+  const popDate = pop ? parseDate(pop) : null;
 
   return (
     <>
@@ -324,17 +409,19 @@ function CalendarView({ docs, onOpen }: { docs: Doc[]; onOpen: (d: Doc) => void 
         {Array.from({ length: days }).map((_, i) => {
           const day = i + 1;
           const k = keyOf(cur.y, cur.m, day);
-          const items = byDay[k] ?? [];
-          const over = items.some((d) => !d.done && (daysUntil(d.due_date) ?? 0) < 0);
+          const dayItems = byDay[k] ?? [];
+          const over = dayItems.some((d) => !d.done && (daysUntil(d.due_date) ?? 0) < 0);
           return (
-            <button
-              key={k}
-              className={`cal-cell${k === todayKey ? " today" : ""}`}
-              aria-pressed={k === sel}
-              onClick={() => setSel(k)}
-            >
-              <span>{day}</span>
-              {items.length > 0 && <span className={`dot${over ? " over" : ""}`} />}
+            <button key={k} className={`cal-cell${k === todayKey ? " today" : ""}${over ? " has-over" : ""}`} onClick={() => setPop(k)}>
+              <span className="cal-num">{day}</span>
+              {dayItems.length > 0 && (
+                <span className="cal-marks" aria-hidden>
+                  {dayItems.slice(0, 3).map((d) => (
+                    <span key={d.id} className="cal-emoji">{typeMeta(d.type).emoji}</span>
+                  ))}
+                  {dayItems.length > 3 && <span className="cal-more">+{dayItems.length - 3}</span>}
+                </span>
+              )}
             </button>
           );
         })}
@@ -342,73 +429,100 @@ function CalendarView({ docs, onOpen }: { docs: Doc[]; onOpen: (d: Doc) => void 
 
       {monthTotal > 0 && (
         <div className="section" style={{ marginTop: "1rem" }}>
-          <h2>Due in {new Date(cur.y, cur.m, 1).toLocaleDateString("en-IN", { month: "long" })}</h2>
+          <h2>{t("Due this month")}</h2>
           <span className="count amount">{money(monthTotal)}</span>
         </div>
       )}
 
-      <div className="cal-day-label">{selDate ? selDate.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" }) : "—"}</div>
-      {selItems.length === 0 ? (
-        <p className="item-sub" style={{ padding: "0.5rem 0.25rem" }}>Nothing due this day.</p>
-      ) : (
-        <div className="list">
-          {selItems.map((d) => (
-            <ItemRow key={d.id} d={d} onOpen={onOpen} />
-          ))}
-        </div>
+      {pop && (
+        <Sheet
+          title={popDate ? popDate.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" }) : "Day"}
+          onClose={() => setPop(null)}
+        >
+          <div className="sheet-body">
+            {popItems.length === 0 ? (
+              <p className="item-sub" style={{ whiteSpace: "normal" }}>{t("Nothing on this day.")}</p>
+            ) : (
+              <div className="day-list">
+                {popItems.map((d) => (
+                  <div className="day-row" key={d.id}>
+                    <button className="day-main" onClick={() => { setPop(null); onOpen(d); }}>
+                      <span className="item-emoji" aria-hidden>{typeMeta(d.type).emoji}</span>
+                      <span className="day-txt">
+                        <span className="day-name">{d.title}</span>
+                        <span className="day-path"><Icon name="folder" size={12} /> {d.folder || t("Root")}</span>
+                      </span>
+                      {d.amount != null && <span className="amount">{money(d.amount)}</span>}
+                    </button>
+                    <button className="icon-btn" onClick={() => onMove(d)} aria-label="Move"><Icon name="move" size={20} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Sheet>
       )}
     </>
   );
 }
 
 // ---------------------------------------------------------------- VAULT
-function VaultView({ docs, query, onOpen }: { docs: Doc[]; query: string; onOpen: (d: Doc) => void }) {
-  const [filter, setFilter] = useState("all");
-  const q = query.trim().toLowerCase();
+function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc) => void; onNewFolder: () => void }) {
+  const t = useT();
+  const root = useMemo(() => buildTree(docs), [docs]);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (p: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(p)) n.delete(p);
+      else n.add(p);
+      return n;
+    });
 
-  const matched = docs.filter((d) => {
-    if (filter === "starred" && !d.starred) return false;
-    if (filter !== "all" && filter !== "starred" && d.type !== filter) return false;
-    if (!q) return true;
-    return `${d.title} ${d.folder} ${d.content} ${d.tags.join(" ")}`.toLowerCase().includes(q);
-  });
+  const renderNode = (node: FolderNode, depth: number): ReactNode => (
+    <>
+      {node.folders.map((f) => {
+        const isOpen = open.has(f.path);
+        const count = f.items.length + f.folders.length;
+        return (
+          <div key={`f:${f.path}`}>
+            <button
+              className="tree-folder"
+              style={{ paddingLeft: `${depth * 1.15 + 0.35}rem` }}
+              aria-expanded={isOpen}
+              onClick={() => toggle(f.path)}
+            >
+              <span className={`tree-twist${isOpen ? " open" : ""}`} aria-hidden><Icon name="chevron-r" size={16} /></span>
+              <span className="tree-fico"><Icon name="folder" size={19} /></span>
+              <span className="tree-name">{f.name}</span>
+              <span className="tree-count">{count || t("empty")}</span>
+            </button>
+            {isOpen && renderNode(f, depth + 1)}
+          </div>
+        );
+      })}
+      {node.items.map((d) => (
+        <div key={d.id} className="tree-item" style={{ paddingLeft: `${depth * 1.15}rem` }}>
+          <ItemRow d={d} onOpen={onOpen} />
+        </div>
+      ))}
+    </>
+  );
 
-  const presentTypes = TYPES.filter((t) => docs.some((d) => d.type === t.id));
-  const groups = new Map<string, Doc[]>();
-  for (const d of [...matched].sort((a, b) => a.title.localeCompare(b.title))) {
-    const g = d.folder || "Unfiled";
-    (groups.get(g) ?? groups.set(g, []).get(g)!).push(d);
-  }
-
+  const empty = root.folders.length === 0 && root.items.length === 0;
   return (
     <>
-      <div className="chips">
-        <button className="chip" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All</button>
-        <button className="chip" aria-pressed={filter === "starred"} onClick={() => setFilter("starred")}>★ Starred</button>
-        {presentTypes.map((t) => (
-          <button key={t.id} className="chip" aria-pressed={filter === t.id} onClick={() => setFilter(t.id)}>
-            {t.emoji} {t.label}
-          </button>
-        ))}
+      <div className="vault-bar">
+        <button className="chip" onClick={onNewFolder}><Icon name="folder" size={15} /> {t("New folder")}</button>
       </div>
-
-      {matched.length === 0 ? (
+      {empty ? (
         <div className="empty">
-          <div className="big">🔍</div>
-          <h2>No matches</h2>
-          <p>{q ? "Try a different search." : "Nothing here yet."}</p>
+          <div className="big">🗂️</div>
+          <h2>{t("No folders yet")}</h2>
+          <p>{t("Create a folder or add an item to get started.")}</p>
         </div>
       ) : (
-        [...groups.entries()].map(([g, items]) => (
-          <div key={g}>
-            <div className="group-label">{g}</div>
-            <div className="list">
-              {items.map((d) => (
-                <ItemRow key={d.id} d={d} onOpen={onOpen} />
-              ))}
-            </div>
-          </div>
-        ))
+        <div className="tree">{renderNode(root, 0)}</div>
       )}
     </>
   );
@@ -428,6 +542,7 @@ function Composer({
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
+  const t = useT();
   const [type, setType] = useState(
     existing?.type && existing.type !== "file" ? existing.type : existing ? "file" : init?.type ?? "bill",
   );
@@ -501,43 +616,43 @@ function Composer({
   }
 
   return (
-    <Sheet title={existing ? "Edit item" : "New item"} onClose={onClose}>
+    <Sheet title={existing ? t("Edit item") : t("New item")} onClose={onClose}>
       <form className="sheet-body" onSubmit={save}>
         {!existing && (
           <div className="seg" role="group" aria-label="Type">
-            {TYPES.map((t) => (
-              <button key={t.id} type="button" aria-pressed={type === t.id} onClick={() => setType(t.id)}>
-                {t.emoji} {t.label}
+            {TYPES.map((ty) => (
+              <button key={ty.id} type="button" aria-pressed={type === ty.id} onClick={() => setType(ty.id)}>
+                {ty.emoji} {t(ty.label)}
               </button>
             ))}
           </div>
         )}
 
         <div className="field">
-          <label htmlFor="c-title">Title</label>
-          <input id="c-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Electricity bill" required autoFocus />
+          <label htmlFor="c-title">{t("Title")}</label>
+          <input id="c-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("e.g. Electricity bill")} required autoFocus />
         </div>
 
         <div className="two-col">
           <div className="field">
-            <label htmlFor="c-amt">Amount (₹)</label>
+            <label htmlFor="c-amt">{t("Amount (₹)")}</label>
             <input id="c-amt" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0" />
           </div>
           <div className="field">
-            <label htmlFor="c-due">Due date</label>
+            <label htmlFor="c-due">{t("Due date")}</label>
             <input id="c-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
           </div>
         </div>
 
         <div className="field">
-          <label htmlFor="c-val">{valueLabel}</label>
-          <textarea id="c-val" value={content} onChange={(e) => setContent(e.target.value)} rows={type === "id" ? 2 : 3} placeholder={type === "id" ? "Paste the number / ID / value" : "Notes…"} />
+          <label htmlFor="c-val">{t(valueLabel)}</label>
+          <textarea id="c-val" value={content} onChange={(e) => setContent(e.target.value)} rows={type === "id" ? 2 : 3} placeholder={type === "id" ? t("Paste the number / ID / value") : t("Notes…")} />
         </div>
 
         <div className="two-col">
           <div className="field">
-            <label htmlFor="c-folder">Folder</label>
-            <input id="c-folder" list="folders" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Optional" />
+            <label htmlFor="c-folder">{t("Folder")}</label>
+            <input id="c-folder" list="folders" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={t("Optional")} />
             <datalist id="folders">
               {folders.map((f) => (
                 <option key={f} value={f} />
@@ -545,34 +660,34 @@ function Composer({
             </datalist>
           </div>
           <div className="field">
-            <label htmlFor="c-tags">Tags</label>
-            <input id="c-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="comma, separated" />
+            <label htmlFor="c-tags">{t("Tags")}</label>
+            <input id="c-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder={t("comma, separated")} />
           </div>
         </div>
 
         {!existing && (
           <div className="field">
-            <label>Attach file (optional)</label>
-            {file && <div className="item-sub" style={{ whiteSpace: "normal" }}>📎 {file.name} — <button type="button" className="ghost" style={{ padding: 0, minHeight: 0, color: "var(--accent)" }} onClick={() => setFile(null)}>remove</button></div>}
+            <label>{t("Attach file")}</label>
+            {file && <div className="item-sub" style={{ whiteSpace: "normal" }}>📎 {file.name}</div>}
             <button type="button" className="file-btn" onClick={() => fileInput.current?.click()}>
-              <Icon name="upload" size={18} /> {file ? "Choose a different file" : "Choose a file"}
+              <Icon name="upload" size={18} /> {file ? t("Choose a different file") : t("Choose a file")}
             </button>
             <input ref={fileInput} type="file" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </div>
         )}
 
         <label className="switch-row">
-          <span>★ Star (pin to Home)</span>
+          <span>★ {t("Star")}</span>
           <input type="checkbox" checked={starred} onChange={(e) => setStarred(e.target.checked)} />
         </label>
         <label className="switch-row">
-          <span>🔒 Private (only me)</span>
+          <span>🔒 {t("Private")}</span>
           <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} />
         </label>
 
-        {err && <p className="err" style={{ color: "var(--danger)" }}>{err}</p>}
+        {err && <p className="err" style={{ color: "var(--danger)" }}>{t(err)}</p>}
         <button className="primary" type="submit" disabled={busy} style={{ marginTop: "0.25rem" }}>
-          {busy ? "Saving…" : existing ? "Save changes" : "Add item"}
+          {busy ? t("Saving…") : existing ? t("Save changes") : t("Add item")}
         </button>
       </form>
     </Sheet>
@@ -595,16 +710,17 @@ function Detail({
   onDelete: () => void;
   toast: (m: string) => void;
 }) {
+  const t = useT();
   const tm = typeMeta(d.type);
   const due = dueInfo(d.due_date);
   const fileUrl = d.drive_file_id ? `${location.origin}/api/docs/${d.id}/file` : null;
   return (
-    <Sheet title={`${tm.emoji} ${tm.label}`} onClose={onClose}>
+    <Sheet title={`${tm.emoji} ${t(tm.label)}`} onClose={onClose}>
       <div className="sheet-body">
         <div>
           <h2 style={{ fontSize: "1.3rem" }}>{d.title}</h2>
           <div className="item-sub" style={{ whiteSpace: "normal", marginTop: 4 }}>
-            {[d.folder, d.tags.join(", ")].filter(Boolean).join(" · ") || "No folder"}
+            {[d.folder, d.tags.join(", ")].filter(Boolean).join(" · ") || t("No folder")}
           </div>
         </div>
 
@@ -612,9 +728,9 @@ function Detail({
           <div className="row" style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
             {d.amount != null && <span className="amount" style={{ fontSize: "1.5rem" }}>{money(d.amount)}</span>}
             {d.done ? (
-              <span className="badge paid">{d.type === "bill" ? "Paid" : "Done"}</span>
+              <span className="badge paid">{t(d.type === "bill" ? "Paid" : "Done")}</span>
             ) : (
-              due && <span className={`badge ${due.cls}`}>{due.label}</span>
+              due && <span className={`badge ${due.cls}`}>{t(due.label)}</span>
             )}
           </div>
         )}
@@ -623,7 +739,7 @@ function Detail({
           <div>
             <div className="value-box">{d.content}</div>
             <div className="copybar">
-              <button onClick={() => copyText(d.content, toast)}><Icon name="copy" size={18} /> Copy</button>
+              <button onClick={() => copyText(d.content, toast)}><Icon name="copy" size={18} /> {t("Copy")}</button>
             </div>
           </div>
         )}
@@ -631,25 +747,25 @@ function Detail({
         <div className="two-col">
           {fileUrl && (
             <a href={fileUrl} target="_blank" rel="noreferrer">
-              <button className="primary" style={{ width: "100%" }}><Icon name="eye" size={18} /> View</button>
+              <button className="primary" style={{ width: "100%" }}><Icon name="eye" size={18} /> {t("View")}</button>
             </a>
           )}
           <button className={fileUrl ? "" : "primary"} onClick={() => shareDoc(d, toast)} style={fileUrl ? undefined : { gridColumn: "1 / -1" }}>
-            <Icon name="share" size={18} /> Share
+            <Icon name="share" size={18} /> {t("Share")}
           </button>
         </div>
 
         <div className="two-col">
           <button onClick={() => onPatch({ starred: !d.starred })}>
-            <Icon name={d.starred ? "star-fill" : "close"} size={16} /> {d.starred ? "Unstar" : "Star"}
+            <Icon name={d.starred ? "star-fill" : "close"} size={16} /> {d.starred ? t("Unstar") : t("Star")}
           </button>
           <button onClick={() => onPatch({ done: !d.done })}>
-            <Icon name="check" size={16} /> {d.done ? "Mark unpaid" : d.type === "bill" ? "Mark paid" : "Mark done"}
+            <Icon name="check" size={16} /> {d.done ? t("Mark unpaid") : d.type === "bill" ? t("Mark paid") : t("Mark done")}
           </button>
         </div>
         <div className="two-col">
-          <button onClick={onEdit}><Icon name="pencil" size={16} /> Edit</button>
-          <button className="danger" onClick={onDelete}><Icon name="trash" size={16} /> Delete</button>
+          <button onClick={onEdit}><Icon name="pencil" size={16} /> {t("Edit")}</button>
+          <button className="danger" onClick={onDelete}><Icon name="trash" size={16} /> {t("Delete")}</button>
         </div>
       </div>
     </Sheet>
@@ -660,15 +776,23 @@ function Detail({
 function QuickActions({
   d,
   onClose,
+  onOpen,
   onPatch,
+  onMove,
+  onDelete,
   toast,
 }: {
   d: Doc;
   onClose: () => void;
+  onOpen: (d: Doc) => void;
   onPatch: (body: Partial<Doc>) => void;
+  onMove: (d: Doc) => void;
+  onDelete: (d: Doc) => void;
   toast: (m: string) => void;
 }) {
+  const t = useT();
   const tm = typeMeta(d.type);
+  const fileUrl = d.drive_file_id ? `/api/docs/${d.id}/file` : null;
   const run = (fn: () => void | Promise<void>) => async () => {
     await fn();
     onClose();
@@ -676,30 +800,119 @@ function QuickActions({
   return (
     <Sheet title={`${tm.emoji} ${d.title}`} onClose={onClose}>
       <div className="sheet-body">
-        <div className="action-list">
+        <div className="action-list compact">
+          <button className="action-row" onClick={run(() => onOpen(d))}>
+            <span className="action-ico"><Icon name="eye" size={22} /></span>
+            <span className="lbl"><span>{t("Open")}</span></span>
+          </button>
           {d.content && (
             <button className="action-row" onClick={run(() => copyText(d.content, toast))}>
               <span className="action-ico"><Icon name="copy" size={22} /></span>
-              <span className="lbl"><span>Copy value</span><span className="sub">{d.content.length > 42 ? d.content.slice(0, 42) + "…" : d.content}</span></span>
+              <span className="lbl"><span>{t("Copy")}</span></span>
             </button>
+          )}
+          {fileUrl && (
+            <a className="action-row" href={fileUrl} download onClick={onClose}>
+              <span className="action-ico"><Icon name="download" size={22} /></span>
+              <span className="lbl"><span>{t("Download")}</span></span>
+            </a>
           )}
           <button className="action-row" onClick={run(() => shareDoc(d, toast))}>
             <span className="action-ico"><Icon name="share" size={22} /></span>
-            <span className="lbl"><span>Share</span><span className="sub">Send the link or value</span></span>
+            <span className="lbl"><span>{t("Share")}</span></span>
+          </button>
+          <button className="action-row" onClick={run(() => onMove(d))}>
+            <span className="action-ico"><Icon name="move" size={22} /></span>
+            <span className="lbl"><span>{t("Move")}</span></span>
           </button>
           <button className="action-row" onClick={run(() => onPatch({ starred: !d.starred }))}>
             <span className="action-ico"><Icon name="star-fill" size={22} /></span>
-            <span className="lbl"><span>{d.starred ? "Unstar" : "Star"}</span><span className="sub">{d.starred ? "Remove from Home" : "Pin to Home"}</span></span>
+            <span className="lbl"><span>{d.starred ? t("Unstar") : t("Star")}</span></span>
           </button>
           <button className="action-row" onClick={run(() => onPatch({ done: !d.done }))}>
             <span className="action-ico"><Icon name="check" size={22} /></span>
-            <span className="lbl">
-              <span>{d.done ? (d.type === "bill" ? "Mark unpaid" : "Mark not done") : d.type === "bill" ? "Mark paid" : "Mark done"}</span>
-              <span className="sub">Toggle status</span>
-            </span>
+            <span className="lbl"><span>{d.done ? (d.type === "bill" ? t("Mark unpaid") : t("Mark not done")) : d.type === "bill" ? t("Mark paid") : t("Mark done")}</span></span>
+          </button>
+          <button className="action-row" onClick={run(() => onDelete(d))}>
+            <span className="action-ico danger"><Icon name="trash" size={22} /></span>
+            <span className="lbl"><span style={{ color: "var(--danger)" }}>{t("Delete")}</span></span>
           </button>
         </div>
       </div>
+    </Sheet>
+  );
+}
+
+// Pick a destination folder for an item (reused by the 3-dot menu and the calendar day sheet).
+function MovePicker({
+  d,
+  folders,
+  onClose,
+  onMove,
+}: {
+  d: Doc;
+  folders: string[];
+  onClose: () => void;
+  onMove: (path: string) => void;
+}) {
+  const t = useT();
+  return (
+    <Sheet title={`${t("Move")} · ${d.title}`} onClose={onClose}>
+      <div className="sheet-body">
+        <div className="action-list compact">
+          <button className="action-row" onClick={() => onMove("")} disabled={d.folder === ""}>
+            <span className="action-ico"><Icon name="home" size={22} /></span>
+            <span className="lbl"><span>{t("Root")}</span></span>
+          </button>
+          {folders.map((p) => (
+            <button key={p} className="action-row" onClick={() => onMove(p)} disabled={p === d.folder}>
+              <span className="action-ico"><Icon name="folder" size={22} /></span>
+              <span className="lbl"><span>{p.split("/").at(-1)}</span>{p.includes("/") && <span className="sub">{p}</span>}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+// On-page "new folder" modal (replaces the browser prompt). Creates a real, possibly-nested folder.
+function NewFolder({
+  folders,
+  onClose,
+  onCreate,
+}: {
+  folders: string[];
+  onClose: () => void;
+  onCreate: (name: string, parent: string) => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState("");
+  return (
+    <Sheet title={t("New folder")} onClose={onClose}>
+      <form
+        className="sheet-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) onCreate(name.trim(), parent);
+        }}
+      >
+        <div className="field">
+          <label htmlFor="nf-name">{t("Folder name")}</label>
+          <input id="nf-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Taxes")} autoFocus required />
+        </div>
+        <div className="field">
+          <label htmlFor="nf-parent">{t("Inside")}</label>
+          <select id="nf-parent" value={parent} onChange={(e) => setParent(e.target.value)}>
+            <option value="">{t("Root (top level)")}</option>
+            {folders.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+        <button className="primary" type="submit" style={{ marginTop: "0.25rem" }}>{t("Create folder")}</button>
+      </form>
     </Sheet>
   );
 }
@@ -739,6 +952,8 @@ export default function App() {
   const [addMenu, setAddMenu] = useState(false);
   const [scan, setScan] = useState(false);
   const [quick, setQuick] = useState<Doc | null>(null);
+  const [folderModal, setFolderModal] = useState(false);
+  const [movePick, setMovePick] = useState<Doc | null>(null);
   const [compose, setCompose] = useState<Doc | "new" | null>(null);
   const [composeInit, setComposeInit] = useState<{ file?: File; type?: string; folder?: string; title?: string }>({});
   const [detail, setDetail] = useState<Doc | null>(null);
@@ -747,6 +962,8 @@ export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
+
+  const { lang, t, toggle: toggleLang } = useLang();
 
   const showToast = useCallback((m: string) => {
     setToast(m);
@@ -816,13 +1033,13 @@ export default function App() {
 
   const removeDoc = useCallback(
     async (d: Doc) => {
-      if (!confirm(`Delete "${d.title}"? This can't be undone.`)) return;
+      if (!confirm(`${t("Delete")} "${d.title}"? ${t("This can't be undone.")}`)) return;
       setDocs((ds) => ds.filter((x) => x.id !== d.id));
       setDetail(null);
       showToast("Deleted");
       await fetch(`/api/docs/${d.id}`, { method: "DELETE" });
     },
-    [showToast],
+    [showToast, t],
   );
 
   async function logout() {
@@ -842,21 +1059,49 @@ export default function App() {
   };
   const createFolder = () => {
     setAddMenu(false);
-    const name = prompt("New folder name")?.trim();
-    if (name) openAdd({ folder: name });
+    setFolderModal(true);
   };
+  const createFolderDoc = useCallback(
+    async (name: string, parent: string) => {
+      setFolderModal(false);
+      const path = parent ? `${parent}/${name}` : name;
+      if (docs.some((d) => d.type === "folder" && folderPathOf(d) === path)) {
+        showToast("Folder exists");
+        return;
+      }
+      await fetch("/api/docs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ type: "folder", title: name, folder: parent }),
+      });
+      showToast("Folder created");
+      void load();
+    },
+    [docs, load, showToast],
+  );
+  const moveTo = useCallback(
+    (path: string) => {
+      if (!movePick) return;
+      void patchDoc(movePick.id, { folder: path });
+      setMovePick(null);
+      showToast("Moved");
+    },
+    [movePick, patchDoc, showToast],
+  );
 
-  const folders = useMemo(() => [...new Set(docs.map((d) => d.folder).filter(Boolean))].sort(), [docs]);
+  const items = useMemo(() => docs.filter((d) => d.type !== "folder"), [docs]);
+  const folders = useMemo(() => allFolderPaths(docs), [docs]);
   const initial = (email || "?").trim().charAt(0).toUpperCase() || "?";
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {
     if (!q) return null;
-    return docs.filter((d) =>
+    return items.filter((d) =>
       `${d.title} ${d.folder} ${d.content} ${d.tags.join(" ")} ${typeMeta(d.type).label}`.toLowerCase().includes(q),
     );
-  }, [docs, q]);
+  }, [items, q]);
 
   return (
+    <Lang.Provider value={t}>
     <RowActions.Provider value={setQuick}>
     <div className="app">
       <header className="app-head">
@@ -866,7 +1111,7 @@ export default function App() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search your vault"
+              placeholder={t("Search your vault")}
               autoComplete="off"
               inputMode="search"
               aria-label="Search"
@@ -877,6 +1122,7 @@ export default function App() {
               </button>
             )}
           </div>
+          <LangToggle lang={lang} onToggle={toggleLang} />
           <button
             className={`icon-btn${syncing ? " spin" : ""}`}
             onClick={sync}
@@ -908,19 +1154,19 @@ export default function App() {
         ) : err ? (
           <div className="empty">
             <div className="big">⚠️</div>
-            <h2>{err}</h2>
-            <p><button onClick={() => { setLoading(true); void load(); }}>Retry</button></p>
+            <h2>{t(err)}</h2>
+            <p><button onClick={() => { setLoading(true); void load(); }}>{t("Retry")}</button></p>
           </div>
         ) : results ? (
           results.length === 0 ? (
             <div className="empty">
               <div className="big">🔍</div>
-              <h2>No matches</h2>
-              <p>Nothing matches “{query.trim()}”.</p>
+              <h2>{t("No matches")}</h2>
+              <p>“{query.trim()}”</p>
             </div>
           ) : (
             <>
-              <div className="section"><h2>Results</h2><span className="count">{results.length}</span></div>
+              <div className="section"><h2>{t("Results")}</h2><span className="count">{results.length}</span></div>
               <div className="list">
                 {results.map((d) => (
                   <ItemRow key={d.id} d={d} onOpen={setDetail} />
@@ -929,24 +1175,24 @@ export default function App() {
             </>
           )
         ) : tab === "home" ? (
-          <HomeView docs={docs} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
+          <HomeView docs={items} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
         ) : tab === "calendar" ? (
-          <CalendarView docs={docs} onOpen={setDetail} />
+          <CalendarView items={items} onOpen={setDetail} onMove={setMovePick} />
         ) : (
-          <VaultView docs={docs} query="" onOpen={setDetail} />
+          <VaultView docs={docs} onOpen={setDetail} onNewFolder={() => setFolderModal(true)} />
         )}
         </div>
       </main>
 
       <nav className="tabbar">
         <button className="tab" aria-selected={tab === "home"} onClick={() => setTab("home")}>
-          <span className="tab-ico"><Icon name="home" /></span> Home
+          <span className="tab-ico"><Icon name="home" /></span> {t("Home")}
         </button>
         <button className="tab" aria-selected={tab === "calendar"} onClick={() => setTab("calendar")}>
-          <span className="tab-ico"><Icon name="calendar" /></span> Calendar
+          <span className="tab-ico"><Icon name="calendar" /></span> {t("Calendar")}
         </button>
         <button className="tab" aria-selected={tab === "vault"} onClick={() => setTab("vault")}>
-          <span className="tab-ico"><Icon name="vault" /></span> Vault
+          <span className="tab-ico"><Icon name="vault" /></span> {t("Vault")}
         </button>
       </nav>
 
@@ -964,44 +1210,44 @@ export default function App() {
             <div className="menu-id">
               <div className="avatar lg" aria-hidden>{initial}</div>
               <div className="who">
-                <div className="menu-name">{email || "Signed in"}</div>
-                <div className="menu-role">{role === "admin" ? "Administrator" : "Member"}</div>
+                <div className="menu-name">{email || t("Signed in")}</div>
+                <div className="menu-role">{role === "admin" ? t("Administrator") : t("Member")}</div>
               </div>
             </div>
             {role === "admin" && (
-              <a className="menu-item" href="/admin" role="menuitem"><Icon name="gear" size={18} /> Admin panel</a>
+              <a className="menu-item" href="/admin" role="menuitem"><Icon name="gear" size={18} /> {t("Admin panel")}</a>
             )}
             <button className="menu-item" onClick={toggleTheme} role="menuitem">
-              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} /> {theme === "dark" ? "Light mode" : "Dark mode"}
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} /> {theme === "dark" ? t("Light mode") : t("Dark mode")}
             </button>
-            <button className="menu-item" onClick={logout} role="menuitem"><Icon name="logout" size={18} /> Sign out</button>
+            <button className="menu-item" onClick={logout} role="menuitem"><Icon name="logout" size={18} /> {t("Sign out")}</button>
           </div>
         </>
       )}
 
       {addMenu && (
-        <Sheet title="Add to Pocket Docs" onClose={() => setAddMenu(false)}>
+        <Sheet title={t("Add")} onClose={() => setAddMenu(false)}>
           <div className="sheet-body">
-            <div className="action-list">
+            <div className="action-list compact">
               <button className="action-row" onClick={() => { setAddMenu(false); setScan(true); }}>
                 <span className="action-ico"><Icon name="scan" size={22} /></span>
-                <span className="lbl"><span>Scan document</span><span className="sub">Auto-crop, multi-page, saves a PDF</span></span>
+                <span className="lbl"><span>{t("Scan document")}</span></span>
               </button>
               <button className="action-row" onClick={() => { setAddMenu(false); fileRef.current?.click(); }}>
                 <span className="action-ico"><Icon name="upload" size={22} /></span>
-                <span className="lbl"><span>Upload file</span><span className="sub">PDF, image, or any file</span></span>
+                <span className="lbl"><span>{t("Upload file")}</span></span>
               </button>
               <button className="action-row" onClick={() => { setAddMenu(false); camRef.current?.click(); }}>
                 <span className="action-ico"><Icon name="camera" size={22} /></span>
-                <span className="lbl"><span>Take photo</span><span className="sub">Snap a bill or receipt</span></span>
+                <span className="lbl"><span>{t("Take photo")}</span></span>
               </button>
               <button className="action-row" onClick={createFolder}>
                 <span className="action-ico"><Icon name="folder" size={22} /></span>
-                <span className="lbl"><span>Create folder</span><span className="sub">Start an item in a new folder</span></span>
+                <span className="lbl"><span>{t("New folder")}</span></span>
               </button>
               <button className="action-row" onClick={() => openAdd({})}>
                 <span className="action-ico"><Icon name="pencil" size={22} /></span>
-                <span className="lbl"><span>New entry</span><span className="sub">Bill, note, ID or value</span></span>
+                <span className="lbl"><span>{t("New entry")}</span></span>
               </button>
             </div>
           </div>
@@ -1052,13 +1298,25 @@ export default function App() {
         <QuickActions
           d={quick}
           onClose={() => setQuick(null)}
+          onOpen={setDetail}
           onPatch={(body) => patchDoc(quick.id, body)}
+          onMove={setMovePick}
+          onDelete={removeDoc}
           toast={showToast}
         />
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {movePick && (
+        <MovePicker d={movePick} folders={folders} onClose={() => setMovePick(null)} onMove={moveTo} />
+      )}
+
+      {folderModal && (
+        <NewFolder folders={folders} onClose={() => setFolderModal(false)} onCreate={createFolderDoc} />
+      )}
+
+      {toast && <div className="toast">{t(toast)}</div>}
     </div>
     </RowActions.Provider>
+    </Lang.Provider>
   );
 }

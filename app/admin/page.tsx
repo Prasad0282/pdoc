@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useLang } from "../i18n";
+import { LangToggle } from "../LangToggle";
 
 type User = { email: string; role: string; display_name: string; access: string; active: boolean };
 type Cred = { email: string; credential_id: string; device_name: string; last_used_at: string };
@@ -32,6 +34,7 @@ function SectionHead({ icon, title, right }: { icon: string; title: string; righ
 }
 
 export default function Admin() {
+  const { lang, t, toggle } = useLang();
   const [users, setUsers] = useState<User[]>([]);
   const [creds, setCreds] = useState<Cred[]>([]);
   const [audit, setAudit] = useState<AuditRow[]>([]);
@@ -98,7 +101,7 @@ export default function Admin() {
   }
 
   async function revoke(c: Cred) {
-    if (!confirm(`Revoke the "${c.device_name}" passkey for ${c.email}? That device will have to register again.`)) return;
+    if (!confirm(`${t("Revoke passkey")}: "${c.device_name}" — ${c.email}? ${t("That device will have to register again.")}`)) return;
     await fetch("/api/admin/credentials", {
       method: "DELETE",
       headers: { "content-type": "application/json" },
@@ -115,35 +118,36 @@ export default function Admin() {
       <header className="app-head">
         <div className="admin-head">
           <a href="/" className="icon-btn" aria-label="Back to documents"><Icon name="back" /></a>
-          <h1>Admin</h1>
-          <span className="role-pill"><Icon name="shield" size={13} /> Admin</span>
+          <h1>{t("Admin")}</h1>
+          <LangToggle lang={lang} onToggle={toggle} />
+          <span className="role-pill"><Icon name="shield" size={13} /> {t("Admin")}</span>
         </div>
       </header>
 
       <main className="app-body">
         {!ready ? (
-          <p className="item-sub" style={{ padding: "1rem 0.25rem" }}>Loading…</p>
+          <p className="item-sub" style={{ padding: "1rem 0.25rem" }}>{t("Loading…")}</p>
         ) : (
           <>
-            <SectionHead icon="users" title="Access" right={<span className={`count-pill${full ? " full" : ""}`}>{activeCount} / 3 active</span>} />
+            <SectionHead icon="users" title={t("Access")} right={<span className={`count-pill${full ? " full" : ""}`}>{activeCount} / 3 {t("active")}</span>} />
             <p className="item-sub" style={{ whiteSpace: "normal", margin: "0 0.25rem 0.6rem" }}>
-              Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey. Max 3 active.
+              {t("Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey. Max 3 active.")}
             </p>
 
             {users.map((u) => (
               <div key={u.email} className="panel u-card">
                 <div className="u-top">
                   <span className="u-email" style={{ flex: 1 }}>{u.email}</span>
-                  <span className={`role-pill${u.role === "admin" ? "" : " user"}`}>{u.role}</span>
-                  <span className={`state-pill ${u.active ? "on" : "off"}`}>{u.active ? "Active" : "Disabled"}</span>
+                  <span className={`role-pill${u.role === "admin" ? "" : " user"}`}>{t(u.role)}</span>
+                  <span className={`state-pill ${u.active ? "on" : "off"}`}>{u.active ? t("Active") : t("Disabled")}</span>
                 </div>
-                <div className="u-access">Access: {u.access || "all"}</div>
+                <div className="u-access">{t("Access")}: {u.access || "all"}</div>
                 <div className="u-actions">
                   <button onClick={() => patch(u, { active: !u.active })} disabled={!u.active && full}>
-                    {u.active ? "Disable" : "Enable"}
+                    {u.active ? t("Disable") : t("Enable")}
                   </button>
                   <button onClick={() => patch(u, { role: u.role === "admin" ? "user" : "admin" })}>
-                    Make {u.role === "admin" ? "user" : "admin"}
+                    {u.role === "admin" ? t("Make user") : t("Make admin")}
                   </button>
                 </div>
               </div>
@@ -152,57 +156,57 @@ export default function Admin() {
             <div className="panel">
               <form className="sheet-body" style={{ padding: 0, gap: "0.7rem" }} onSubmit={addUser}>
                 <div className="field">
-                  <label htmlFor="a-email">Add a person</label>
+                  <label htmlFor="a-email">{t("Add a person")}</label>
                   <input id="a-email" type="email" placeholder="email@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={full} />
                 </div>
                 <div className="two-col">
                   <div className="field">
-                    <label htmlFor="a-role">Role</label>
+                    <label htmlFor="a-role">{t("Role")}</label>
                     <select id="a-role" value={role} onChange={(e) => setRole(e.target.value)} disabled={full}>
-                      <option value="user">User</option>
-                      <option value="admin">Admin</option>
+                      <option value="user">{t("User")}</option>
+                      <option value="admin">{t("Admin")}</option>
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="a-access">Access</label>
+                    <label htmlFor="a-access">{t("Access")}</label>
                     <select id="a-access" value={access} onChange={(e) => setAccess(e.target.value)} disabled={full}>
-                      <option value="all">All items</option>
-                      <option value="bill">Bills only</option>
-                      <option value="file">Files only</option>
-                      <option value="id">IDs &amp; numbers</option>
-                      <option value="note">Notes only</option>
+                      <option value="all">{t("All items")}</option>
+                      <option value="bill">{t("Bills only")}</option>
+                      <option value="file">{t("Files only")}</option>
+                      <option value="id">{t("IDs & numbers")}</option>
+                      <option value="note">{t("Notes only")}</option>
                     </select>
                   </div>
                 </div>
-                {full && <p className="item-sub" style={{ whiteSpace: "normal" }}>3 users are already active — disable one before adding another.</p>}
-                {err && <p className="err" style={{ color: "var(--danger)" }}>{err}</p>}
+                {full && <p className="item-sub" style={{ whiteSpace: "normal" }}>{t("3 users are already active — disable one before adding another.")}</p>}
+                {err && <p className="err" style={{ color: "var(--danger)" }}>{t(err)}</p>}
                 <button className="primary" type="submit" disabled={busy || full}>
-                  <Icon name="plus" size={18} /> {busy ? "Adding…" : "Add user"}
+                  <Icon name="plus" size={18} /> {busy ? t("Adding…") : t("Add user")}
                 </button>
               </form>
             </div>
 
-            <SectionHead icon="key" title="Registered passkeys" right={<span className="count">{creds.length}</span>} />
+            <SectionHead icon="key" title={t("Registered passkeys")} right={<span className="count">{creds.length}</span>} />
             {creds.length === 0 ? (
-              <p className="item-sub" style={{ padding: "0.25rem" }}>No passkeys registered yet.</p>
+              <p className="item-sub" style={{ padding: "0.25rem" }}>{t("No passkeys registered yet.")}</p>
             ) : (
               creds.map((c) => (
                 <div key={c.credential_id} className="panel u-card">
                   <div className="u-top">
                     <span className="u-email" style={{ flex: 1 }}>{c.email}</span>
-                    <span className="role-pill user">{c.device_name || "device"}</span>
+                    <span className="role-pill user">{c.device_name || t("device")}</span>
                   </div>
-                  <div className="u-access">Last used {c.last_used_at ? c.last_used_at.slice(0, 10) : "—"}</div>
+                  <div className="u-access">{t("Last used")} {c.last_used_at ? c.last_used_at.slice(0, 10) : "—"}</div>
                   <div className="u-actions">
-                    <button className="danger" onClick={() => revoke(c)} style={{ border: "1px solid var(--line-2)" }}>Revoke passkey</button>
+                    <button className="danger" onClick={() => revoke(c)} style={{ border: "1px solid var(--line-2)" }}>{t("Revoke passkey")}</button>
                   </div>
                 </div>
               ))
             )}
 
-            <SectionHead icon="activity" title="Recent activity" />
+            <SectionHead icon="activity" title={t("Recent activity")} />
             {audit.length === 0 ? (
-              <p className="item-sub" style={{ padding: "0.25rem" }}>Nothing logged yet.</p>
+              <p className="item-sub" style={{ padding: "0.25rem" }}>{t("Nothing logged yet.")}</p>
             ) : (
               <div className="panel log">
                 {audit.map((a, i) => (
