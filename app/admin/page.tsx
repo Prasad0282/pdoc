@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLang } from "../i18n";
 import { LangToggle } from "../LangToggle";
+import { MAX_ACTIVE_USERS } from "@/lib/schema";
 
 type User = { email: string; role: string; display_name: string; access: string; active: boolean };
 type Cred = { email: string; credential_id: string; device_name: string; last_used_at: string };
@@ -111,7 +112,7 @@ export default function Admin() {
   }
 
   const activeCount = users.filter((u) => u.active).length;
-  const full = activeCount >= 3;
+  const full = activeCount >= MAX_ACTIVE_USERS;
 
   return (
     <div className="app">
@@ -129,9 +130,9 @@ export default function Admin() {
           <p className="item-sub" style={{ padding: "1rem 0.25rem" }}>{t("Loading…")}</p>
         ) : (
           <>
-            <SectionHead icon="users" title={t("Access")} right={<span className={`count-pill${full ? " full" : ""}`}>{activeCount} / 3 {t("active")}</span>} />
+            <SectionHead icon="users" title={t("Access")} right={<span className={`count-pill${full ? " full" : ""}`}>{activeCount} / {MAX_ACTIVE_USERS} {t("active")}</span>} />
             <p className="item-sub" style={{ whiteSpace: "normal", margin: "0 0.25rem 0.6rem" }}>
-              {t("Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey. Max 3 active.")}
+              {t("Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey.")}
             </p>
 
             {users.map((u) => (
@@ -178,7 +179,7 @@ export default function Admin() {
                     </select>
                   </div>
                 </div>
-                {full && <p className="item-sub" style={{ whiteSpace: "normal" }}>{t("3 users are already active — disable one before adding another.")}</p>}
+                {full && <p className="item-sub" style={{ whiteSpace: "normal" }}>{t("All seats are in use — disable one before adding another.")}</p>}
                 {err && <p className="err" style={{ color: "var(--danger)" }}>{t(err)}</p>}
                 <button className="primary" type="submit" disabled={busy || full}>
                   <Icon name="plus" size={18} /> {busy ? t("Adding…") : t("Add user")}

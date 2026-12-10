@@ -131,8 +131,18 @@ async function shareDoc(d: Doc, toast: (m: string) => void) {
   }
 }
 
-// Long-press / right-click a row anywhere → quick actions, without opening the full sheet.
-const RowActions = createContext<((d: Doc) => void) | null>(null);
+// Tap the 3-dots (or long-press / right-click) a row/tile → opens the actions sheet for that doc.
+type RowActionsCtx = {
+  openId: string | null;
+  toggle: (id: string) => void;
+};
+const RowActions = createContext<RowActionsCtx | null>(null);
+
+// Soft "recycle bin": a reserved tag marks an item as binned (no Sheet schema change).
+// Binned items are filtered out of every view; restore removes the tag.
+// ponytail: no auto-purge yet — a Bin view + 30-day cleanup is the follow-up.
+const BIN_TAG = "__bin";
+const isBinned = (d: Doc) => d.tags.includes(BIN_TAG);
 
 // i18n: the dictionary + language hook live in ./i18n (shared with /login and /admin).
 // Child components read `t` from this context; App sources it from useLang() and provides it.
@@ -220,6 +230,8 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
     grid: "M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z",
     filter: "M4 5h16l-6 7v5l-4 2v-7L4 5Z",
     sort: "M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3",
+    info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.3h.01M12 10.5v5.4",
+    users: "M9 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM3 19.5v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1M16 5.1a2.7 2.7 0 0 1 0 5.3M17 14.2a4 4 0 0 1 4 4v1.3",
   };
   const fill: Record<string, string> = {
     "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
@@ -244,7 +256,7 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   const tm = typeMeta(d.type);
   const due = dueInfo(d.due_date);
   const sub = [t(tm.label), d.folder, fmtWhen(d.created_at)].filter(Boolean).join(" · ");
-  const onQuick = useContext(RowActions);
+  const ra = useContext(RowActions);
   const isImg = !!d.drive_mime?.startsWith("image/") && !!d.drive_file_id;
   const [imgOk, setImgOk] = useState(true);
   const canCopy = !!d.content && !d.drive_file_id;
@@ -256,11 +268,12 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
     timer.current = window.setTimeout(() => {
       fired.current = true;
       navigator.vibrate?.(8);
-      onQuick?.(d);
+      ra?.toggle(d.id);
     }, 450);
   };
   const cancelHold = () => window.clearTimeout(timer.current);
   return (
+    <div className="item-wrap">
     <div
       className="item"
       role="button"
@@ -280,7 +293,7 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
       }}
       onContextMenu={(e) => {
         e.preventDefault();
-        onQuick?.(d);
+        ra?.toggle(d.id);
       }}
       onTouchStart={startHold}
       onTouchEnd={cancelHold}
@@ -323,18 +336,20 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
           <Icon name={copied ? "check" : "copy"} size={16} />
         </button>
       )}
-      {onQuick && (
+      {ra && (
         <button
-          className="item-dots"
+          className={`item-dots${ra.openId === d.id ? " on" : ""}`}
           aria-label="Actions"
+          aria-expanded={ra.openId === d.id}
           onClick={(e) => {
             e.stopPropagation();
-            onQuick(d);
+            ra.toggle(d.id);
           }}
         >
           <Icon name="dots" size={18} />
         </button>
       )}
+    </div>
     </div>
   );
 }
@@ -585,7 +600,7 @@ function CalendarView({ items, onOpen, onMove }: { items: Doc[]; onOpen: (d: Doc
 // one tile in the Drive-style grid
 function GridTile({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   const tm = typeMeta(d.type);
-  const onQuick = useContext(RowActions);
+  const ra = useContext(RowActions);
   const isImg = !!d.drive_mime?.startsWith("image/") && !!d.drive_file_id;
   const [imgOk, setImgOk] = useState(true);
   return (
@@ -595,7 +610,7 @@ function GridTile({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
       tabIndex={0}
       onClick={() => onOpen(d)}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(d); } }}
-      onContextMenu={(e) => { e.preventDefault(); onQuick?.(d); }}
+      onContextMenu={(e) => { e.preventDefault(); ra?.toggle(d.id); }}
     >
       <span className="gthumb">
         {isImg && imgOk ? (
@@ -607,8 +622,8 @@ function GridTile({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
         {d.is_private && <span className="glock"><Icon name="lock" size={12} /></span>}
       </span>
       <span className="gname">{d.title}</span>
-      {onQuick && (
-        <button className="gdots" aria-label="Actions" onClick={(e) => { e.stopPropagation(); onQuick(d); }}>
+      {ra && (
+        <button className={`gdots${ra.openId === d.id ? " on" : ""}`} aria-label="Actions" aria-expanded={ra.openId === d.id} onClick={(e) => { e.stopPropagation(); ra.toggle(d.id); }}>
           <Icon name="dots" size={16} />
         </button>
       )}
@@ -975,74 +990,135 @@ function Detail({
   );
 }
 
-// ---------------------------------------------------------------- QUICK ACTIONS (long-press)
+// 3-dot actions — a Drive-style bottom sheet. Manage access / Rename / View info open in-sheet.
 function QuickActions({
   d,
   onClose,
-  onOpen,
   onPatch,
   onMove,
-  onDelete,
+  onArchive,
   toast,
 }: {
   d: Doc;
   onClose: () => void;
-  onOpen: (d: Doc) => void;
   onPatch: (body: Partial<Doc>) => void;
   onMove: (d: Doc) => void;
-  onDelete: (d: Doc) => void;
+  onArchive: (d: Doc) => void;
   toast: (m: string) => void;
 }) {
   const t = useT();
   const tm = typeMeta(d.type);
-  const fileUrl = d.drive_file_id ? `/api/docs/${d.id}/file` : null;
+  const [view, setView] = useState<"menu" | "access" | "rename" | "info">("menu");
+  const [name, setName] = useState(d.title);
   const run = (fn: () => void | Promise<void>) => async () => {
     await fn();
     onClose();
   };
+  const tags = d.tags.filter((x) => x !== BIN_TAG);
+  const title =
+    view === "access" ? t("Manage access")
+    : view === "rename" ? t("Rename")
+    : view === "info" ? t("Information")
+    : `${tm.emoji} ${d.title}`;
+
   return (
-    <Sheet title={`${tm.emoji} ${d.title}`} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="sheet-body">
-        <div className="action-list compact">
-          <button className="action-row" onClick={run(() => onOpen(d))}>
-            <span className="action-ico"><Icon name="eye" size={22} /></span>
-            <span className="lbl"><span>{t("Open")}</span></span>
-          </button>
-          {d.content && (
-            <button className="action-row" onClick={run(() => copyText(d.content, toast))}>
-              <span className="action-ico"><Icon name="copy" size={22} /></span>
-              <span className="lbl"><span>{t("Copy")}</span></span>
+        {view === "menu" && (
+          <div className="action-list compact">
+            <button className="action-row" onClick={run(() => shareDoc(d, toast))}>
+              <span className="action-ico"><Icon name="share" size={22} /></span>
+              <span className="lbl grow"><span>{t("Share")}</span></span>
             </button>
-          )}
-          {fileUrl && (
-            <a className="action-row" href={fileUrl} download onClick={onClose}>
-              <span className="action-ico"><Icon name="download" size={22} /></span>
-              <span className="lbl"><span>{t("Download")}</span></span>
-            </a>
-          )}
-          <button className="action-row" onClick={run(() => shareDoc(d, toast))}>
-            <span className="action-ico"><Icon name="share" size={22} /></span>
-            <span className="lbl"><span>{t("Share")}</span></span>
-          </button>
-          <button className="action-row" onClick={run(() => onMove(d))}>
-            <span className="action-ico"><Icon name="move" size={22} /></span>
-            <span className="lbl"><span>{t("Move")}</span></span>
-          </button>
-          <button className="action-row" onClick={run(() => onPatch({ starred: !d.starred }))}>
-            <span className="action-ico"><Icon name="star-fill" size={22} /></span>
-            <span className="lbl"><span>{d.starred ? t("Unstar") : t("Star")}</span></span>
-          </button>
-          <button className="action-row" onClick={run(() => onPatch({ done: !d.done }))}>
-            <span className="action-ico"><Icon name="check" size={22} /></span>
-            <span className="lbl"><span>{d.done ? (d.type === "bill" ? t("Mark unpaid") : t("Mark not done")) : d.type === "bill" ? t("Mark paid") : t("Mark done")}</span></span>
-          </button>
-          <button className="action-row" onClick={run(() => onDelete(d))}>
-            <span className="action-ico danger"><Icon name="trash" size={22} /></span>
-            <span className="lbl"><span style={{ color: "var(--danger)" }}>{t("Delete")}</span></span>
-          </button>
-        </div>
+            <button className="action-row" onClick={() => setView("access")}>
+              <span className="action-ico"><Icon name="users" size={22} /></span>
+              <span className="lbl grow"><span>{t("Manage access")}</span></span>
+              <span className="action-note">{d.is_private ? t("Private") : t("Shared")}</span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+            <button className="action-row" onClick={run(() => onPatch({ starred: !d.starred }))}>
+              <span className="action-ico"><Icon name="star-fill" size={22} /></span>
+              <span className="lbl grow"><span>{d.starred ? t("Remove from starred") : t("Add to starred")}</span></span>
+            </button>
+            <button className="action-row" onClick={() => { setName(d.title); setView("rename"); }}>
+              <span className="action-ico"><Icon name="pencil" size={22} /></span>
+              <span className="lbl grow"><span>{t("Rename")}</span></span>
+            </button>
+            <button className="action-row" onClick={run(() => onMove(d))}>
+              <span className="action-ico"><Icon name="move" size={22} /></span>
+              <span className="lbl grow"><span>{t("Move")}</span></span>
+            </button>
+            <button className="action-row" onClick={() => setView("info")}>
+              <span className="action-ico"><Icon name="info" size={22} /></span>
+              <span className="lbl grow"><span>{t("View information")}</span></span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+            <button className="action-row" onClick={run(() => onArchive(d))}>
+              <span className="action-ico danger"><Icon name="trash" size={22} /></span>
+              <span className="lbl grow"><span style={{ color: "var(--danger)" }}>{t("Move to bin")}</span></span>
+            </button>
+          </div>
+        )}
+
+        {view === "access" && (
+          <div className="action-list compact">
+            <button className="action-row" aria-pressed={!d.is_private} onClick={run(() => onPatch({ is_private: false }))}>
+              <span className="action-ico"><Icon name="users" size={22} /></span>
+              <span className="lbl grow"><span>{t("Shared")}</span><span className="sub">{t("Everyone on the allow-list")}</span></span>
+              {!d.is_private && <Icon name="check" size={18} />}
+            </button>
+            <button className="action-row" aria-pressed={d.is_private} onClick={run(() => onPatch({ is_private: true }))}>
+              <span className="action-ico"><Icon name="lock" size={22} /></span>
+              <span className="lbl grow"><span>{t("Private")}</span><span className="sub">{t("Only you can see it")}</span></span>
+              {d.is_private && <Icon name="check" size={18} />}
+            </button>
+            <button className="sheet-back" onClick={() => setView("menu")}><Icon name="chevron-left" size={18} /> {t("Back")}</button>
+          </div>
+        )}
+
+        {view === "rename" && (
+          <form
+            className="rename-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = name.trim();
+              if (v && v !== d.title) onPatch({ title: v });
+              onClose();
+            }}
+          >
+            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={300} aria-label={t("Name")} />
+            <div className="rename-foot">
+              <button type="button" className="ghost" onClick={() => setView("menu")}>{t("Cancel")}</button>
+              <button type="submit" className="primary" disabled={!name.trim()} style={{ flex: 1 }}>{t("Save")}</button>
+            </div>
+          </form>
+        )}
+
+        {view === "info" && (
+          <>
+            <div className="info-list">
+              <InfoRow k={t("Type")} v={t(tm.label)} />
+              <InfoRow k={t("Location")} v={d.folder || t("Home")} />
+              <InfoRow k={t("Added")} v={fmtWhen(d.created_at)} />
+              {d.drive_size != null && <InfoRow k={t("Size")} v={fileSize(d.drive_size)} />}
+              <InfoRow k={t("Owner")} v={d.owner_email} />
+              <InfoRow k={t("Access")} v={d.is_private ? t("Private") : t("Shared")} />
+              {tags.length > 0 && <InfoRow k={t("Tags")} v={tags.join(", ")} />}
+            </div>
+            <button className="sheet-back" onClick={() => setView("menu")}><Icon name="chevron-left" size={18} /> {t("Back")}</button>
+          </>
+        )}
       </div>
     </Sheet>
+  );
+}
+
+function InfoRow({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="info-row">
+      <span className="info-k">{k}</span>
+      <span className="info-v">{v}</span>
+    </div>
   );
 }
 
@@ -1157,13 +1233,14 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [scan, setScan] = useState(false);
-  const [quick, setQuick] = useState<Doc | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [folderModal, setFolderModal] = useState(false);
   const [movePick, setMovePick] = useState<Doc | null>(null);
   const [compose, setCompose] = useState<Doc | "new" | null>(null);
   const [composeInit, setComposeInit] = useState<{ file?: File; type?: string; folder?: string; title?: string }>({});
   const [detail, setDetail] = useState<Doc | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ msg: string; fn: () => void } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1256,6 +1333,18 @@ export default function App() {
     [showToast, t],
   );
 
+  // Move to bin: tag the doc so every view hides it. Recoverable via Undo (or a Bin view, later).
+  const archiveDoc = useCallback(
+    (d: Doc) => {
+      const without = d.tags.filter((x) => x !== BIN_TAG);
+      void patchDoc(d.id, { tags: [...without, BIN_TAG] });
+      setDetail(null);
+      setUndo({ msg: "Moved to bin", fn: () => void patchDoc(d.id, { tags: without }) });
+      window.setTimeout(() => setUndo(null), 6000);
+    },
+    [patchDoc],
+  );
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
     location.href = "/login";
@@ -1303,8 +1392,10 @@ export default function App() {
     [movePick, patchDoc, showToast],
   );
 
-  const items = useMemo(() => docs.filter((d) => d.type !== "folder"), [docs]);
-  const folders = useMemo(() => allFolderPaths(docs), [docs]);
+  const live = useMemo(() => docs.filter((d) => !isBinned(d)), [docs]);
+  const items = useMemo(() => live.filter((d) => d.type !== "folder"), [live]);
+  const folders = useMemo(() => allFolderPaths(live), [live]);
+  const quickDoc = openId ? docs.find((d) => d.id === openId) ?? null : null;
   const initial = (email || "?").trim().charAt(0).toUpperCase() || "?";
   const q = query.trim().toLowerCase();
   const byType = useCallback(
@@ -1323,7 +1414,7 @@ export default function App() {
 
   return (
     <Lang.Provider value={t}>
-    <RowActions.Provider value={setQuick}>
+    <RowActions.Provider value={{ openId, toggle: (id) => setOpenId((cur) => (cur === id ? null : id)) }}>
     <div className="app">
       <header className="app-head">
         <div className="app-head-row">
@@ -1410,7 +1501,7 @@ export default function App() {
         ) : tab === "calendar" ? (
           <CalendarView items={items} onOpen={setDetail} onMove={setMovePick} />
         ) : (
-          <VaultView docs={docs} onOpen={setDetail} onNewFolder={() => setFolderModal(true)} />
+          <VaultView docs={live} onOpen={setDetail} onNewFolder={() => setFolderModal(true)} />
         )}
         </div>
       </main>
@@ -1525,14 +1616,13 @@ export default function App() {
         />
       )}
 
-      {quick && (
+      {quickDoc && (
         <QuickActions
-          d={quick}
-          onClose={() => setQuick(null)}
-          onOpen={setDetail}
-          onPatch={(body) => patchDoc(quick.id, body)}
+          d={quickDoc}
+          onClose={() => setOpenId(null)}
+          onPatch={(body) => patchDoc(quickDoc.id, body)}
           onMove={setMovePick}
-          onDelete={removeDoc}
+          onArchive={archiveDoc}
           toast={showToast}
         />
       )}
@@ -1552,7 +1642,14 @@ export default function App() {
         <OptionSheet title={t("Sort")} options={SORTS} value={sortBy} onPick={setSortBy} onClose={() => setPick(null)} />
       )}
 
-      {toast && <div className="toast">{t(toast)}</div>}
+      {undo ? (
+        <div className="toast toast-undo">
+          <span>{t(undo.msg)}</span>
+          <button onClick={() => { undo.fn(); setUndo(null); }}>{t("Undo")}</button>
+        </div>
+      ) : (
+        toast && <div className="toast">{t(toast)}</div>
+      )}
     </div>
     </RowActions.Provider>
     </Lang.Provider>

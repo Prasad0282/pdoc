@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { env } from "./env";
 
 // AES-256-GCM for encrypting user refresh tokens at rest (they live in the tokens tab,
-// which the 3 users can open — so the plaintext must never be there). Key is derived from
+// which the users can open — so the plaintext must never be there). Key is derived from
 // SESSION_SECRET, which only the server holds. Rotating SESSION_SECRET invalidates stored
 // tokens (users just re-login) — acceptable.
 const key = crypto.createHash("sha256").update(`${env.SESSION_SECRET}:tok`).digest();

@@ -351,7 +351,7 @@ button.danger { color: var(--danger); }
   min-height: 58px; min-width: 0;
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
-.item + .item { border-top: 1px solid var(--line); }
+.item-wrap + .item-wrap { border-top: 1px solid var(--line); }
 .item:active { background: var(--surface-2); transform: none; }
 .item-emoji {
   flex: none; width: 40px; height: 40px; border-radius: 11px;
@@ -628,6 +628,7 @@ button.danger { color: var(--danger); }
 }
 .item-copy:active { transform: scale(0.92); }
 .item-copy.ok { color: var(--accent); border-color: var(--accent-line); background: var(--accent-weak); }
+.item-dots.on, .gdots.on { color: var(--accent); background: var(--accent-weak); }
 .filter-bar { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0 0 0.6rem; scrollbar-width: none; }
 .filter-bar::-webkit-scrollbar { display: none; }
 .filter-bar .chip { flex: none; }
@@ -636,6 +637,21 @@ button.danger { color: var(--danger); }
 .action-row:disabled { opacity: 0.4; }
 .action-ico.danger { background: var(--danger-weak); color: var(--danger); border-color: transparent; }
 a.action-row { text-decoration: none; color: var(--ink); }
+.action-row .lbl.grow { flex: 1; min-width: 0; }
+.action-row .lbl.grow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-note { flex: none; font-size: 0.8rem; color: var(--ink-3); }
+
+/* 3-dot sheet sub-views: info rows, rename, back */
+.sheet-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.25rem; background: transparent; border: none; box-shadow: none; color: var(--ink-2); padding: 0.5rem 0.2rem; min-height: 0; }
+.info-list { display: flex; flex-direction: column; }
+.info-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.62rem 0.25rem; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.info-row:first-child { border-top: none; }
+.info-k { flex: none; color: var(--ink-3); }
+.info-v { color: var(--ink); text-align: right; word-break: break-word; min-width: 0; }
+.rename-form { display: flex; flex-direction: column; gap: 0.8rem; }
+.rename-foot { display: flex; gap: 0.5rem; }
+.toast-undo { display: flex; align-items: center; gap: 0.9rem; }
+.toast-undo button { background: transparent; border: none; box-shadow: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; padding: 0; min-height: 0; }
 
 /* ---------- vault: Drive-style folder tree ---------- */
 .vault-bar { display: flex; gap: 0.5rem; padding: 0.2rem 0 0.7rem; }

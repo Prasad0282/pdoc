@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Product cap on active users (admin-managed allow-list). One source of truth for API + UI.
+export const MAX_ACTIVE_USERS = 5;
+
 // ---- Documents tab -------------------------------------------------------
 // Column order MUST match the Google Sheet header row exactly.
 export const DOC_COLUMNS = [

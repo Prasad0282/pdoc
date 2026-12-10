@@ -1,14 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUsers, invalidateUsers } from "@/lib/cache";
-import { UserAddInput, type User } from "@/lib/schema";
+import { MAX_ACTIVE_USERS, UserAddInput, type User } from "@/lib/schema";
 import { requireAdmin } from "@/lib/session";
 import { addUser, appendAudit } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// Product cap. Bump this one number if the user base ever grows past 3.
-const MAX_ACTIVE_USERS = 3;
 
 export async function GET() {
   const admin = await requireAdmin();

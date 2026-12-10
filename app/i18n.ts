@@ -54,15 +54,15 @@ export const TE: Record<string, string> = {
   "This can't be undone.": "దీన్ని రద్దు చేయలేరు.",
   // admin
   Admin: "అడ్మిన్", "Loading…": "లోడ్ అవుతోంది…", Access: "యాక్సెస్", active: "యాక్టివ్",
-  "Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey. Max 3 active.":
-    "ఇక్కడ చేర్చిన వారే సైన్ ఇన్ చేయగలరు. ప్రతి ఒక్కరికి అనుమతి జాబితాలో Google ఖాతా, నమోదైన పాస్‌కీ అవసరం. గరిష్ఠంగా 3 యాక్టివ్.",
+  "Only people added here can sign in. Each needs a Google account on the allow-list and a registered passkey.":
+    "ఇక్కడ చేర్చిన వారే సైన్ ఇన్ చేయగలరు. ప్రతి ఒక్కరికి అనుమతి జాబితాలో Google ఖాతా, నమోదైన పాస్‌కీ అవసరం.",
   admin: "అడ్మిన్", user: "యూజర్", Active: "యాక్టివ్", Disabled: "నిలిపివేయబడింది",
   Disable: "నిలిపివేయి", Enable: "ప్రారంభించు", "Make user": "యూజర్‌గా చేయి", "Make admin": "అడ్మిన్‌గా చేయి",
   "Add a person": "వ్యక్తిని చేర్చండి", Role: "పాత్ర", User: "యూజర్",
   "All items": "అన్ని అంశాలు", "Bills only": "బిల్లులు మాత్రమే", "Files only": "ఫైళ్లు మాత్రమే",
   "IDs & numbers": "ఐడీలు & నంబర్లు", "Notes only": "గమనికలు మాత్రమే",
-  "3 users are already active — disable one before adding another.":
-    "ఇప్పటికే 3 మంది యాక్టివ్ — మరొకరిని చేర్చే ముందు ఒకరిని నిలిపివేయండి.",
+  "All seats are in use — disable one before adding another.":
+    "అన్ని స్థానాలు వాడుకలో ఉన్నాయి — మరొకరిని చేర్చే ముందు ఒకరిని నిలిపివేయండి.",
   "Add failed": "చేర్చడం విఫలమైంది", "Adding…": "చేర్చుతోంది…", "Add user": "యూజర్‌ను చేర్చు",
   "Registered passkeys": "నమోదైన పాస్‌కీలు", "No passkeys registered yet.": "ఇంకా పాస్‌కీలు నమోదు కాలేదు.",
   device: "పరికరం", "Last used": "చివరిసారి వాడింది", "Revoke passkey": "పాస్‌కీ రద్దు చేయి",
