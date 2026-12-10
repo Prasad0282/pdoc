@@ -10,6 +10,8 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", displ
 export const metadata = {
   title: "Pocket Docs",
   robots: { index: false, follow: false },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Pocket Docs", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

@@ -38,6 +38,10 @@ const TYPES = [
   { id: "note", label: "Note", emoji: "🗒️" },
 ] as const;
 const typeMeta = (t: string) => TYPES.find((x) => x.id === t) ?? { id: t, label: t || "Note", emoji: "🗒️" };
+const FILTERS = [["all", "All"], ["bill", "Bills"], ["file", "Files"], ["id", "IDs"], ["note", "Notes"]] as const;
+
+const fileSize = (n: number | null) =>
+  n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 const money = (n: number | null) =>
   n == null
@@ -187,6 +191,8 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
     download: "M12 4v10m0 0-4-4m4 4 4-4M5 16v2a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2",
     move: "M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3",
     "chevron-r": "M9 6l6 6-6 6",
+    rows: "M4 6h16M4 12h16M4 18h16",
+    grid: "M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z",
   };
   const fill: Record<string, string> = {
     "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
@@ -212,6 +218,10 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   const due = dueInfo(d.due_date);
   const sub = [t(tm.label), d.folder, d.tags.join(", ")].filter(Boolean).join(" · ");
   const onQuick = useContext(RowActions);
+  const isImg = !!d.drive_mime?.startsWith("image/") && !!d.drive_file_id;
+  const [imgOk, setImgOk] = useState(true);
+  const canCopy = !!d.content && !d.drive_file_id;
+  const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const fired = useRef(false);
   const startHold = () => {
@@ -249,7 +259,11 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
       onTouchEnd={cancelHold}
       onTouchMove={cancelHold}
     >
-      <span className="item-emoji" aria-hidden>{tm.emoji}</span>
+      {isImg && imgOk ? (
+        <img className="item-thumb" src={`/api/docs/${d.id}/file`} alt="" loading="lazy" onError={() => setImgOk(false)} />
+      ) : (
+        <span className="item-emoji" aria-hidden>{tm.emoji}</span>
+      )}
       <span className="item-main">
         <span className="item-title">
           {d.starred && <span className="star"><Icon name="star-fill" size={14} /></span>}
@@ -266,6 +280,22 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
           due && <span className={`badge ${due.cls}`}>{t(due.label)}</span>
         )}
       </span>
+      {canCopy && (
+        <button
+          className={`item-copy${copied ? " ok" : ""}`}
+          aria-label="Copy value"
+          onClick={(e) => {
+            e.stopPropagation();
+            navigator.clipboard?.writeText(d.content).then(() => {
+              setCopied(true);
+              navigator.vibrate?.(6);
+              window.setTimeout(() => setCopied(false), 1200);
+            }).catch(() => {});
+          }}
+        >
+          <Icon name={copied ? "check" : "copy"} size={16} />
+        </button>
+      )}
       {onQuick && (
         <button
           className="item-dots"
@@ -467,10 +497,46 @@ function CalendarView({ items, onOpen, onMove }: { items: Doc[]; onOpen: (d: Doc
 }
 
 // ---------------------------------------------------------------- VAULT
+// one tile in the Drive-style grid
+function GridTile({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
+  const tm = typeMeta(d.type);
+  const onQuick = useContext(RowActions);
+  const isImg = !!d.drive_mime?.startsWith("image/") && !!d.drive_file_id;
+  const [imgOk, setImgOk] = useState(true);
+  return (
+    <div
+      className="gcell"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(d)}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(d); } }}
+      onContextMenu={(e) => { e.preventDefault(); onQuick?.(d); }}
+    >
+      <span className="gthumb">
+        {isImg && imgOk ? (
+          <img src={`/api/docs/${d.id}/file`} alt="" loading="lazy" onError={() => setImgOk(false)} />
+        ) : (
+          <span className="gemoji" aria-hidden>{tm.emoji}</span>
+        )}
+        {d.starred && <span className="gstar"><Icon name="star-fill" size={12} /></span>}
+        {d.is_private && <span className="glock"><Icon name="lock" size={12} /></span>}
+      </span>
+      <span className="gname">{d.title}</span>
+      {onQuick && (
+        <button className="gdots" aria-label="Actions" onClick={(e) => { e.stopPropagation(); onQuick(d); }}>
+          <Icon name="dots" size={16} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc) => void; onNewFolder: () => void }) {
   const t = useT();
   const root = useMemo(() => buildTree(docs), [docs]);
+  const [view, setView] = useState<"list" | "grid">("list");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [path, setPath] = useState(""); // current folder in grid view
   const toggle = (p: string) =>
     setOpen((s) => {
       const n = new Set(s);
@@ -509,11 +575,24 @@ function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc
     </>
   );
 
+  // grid view walks to the node at `path`; falls back to root if that folder is gone
+  const nodeAt = (p: string): FolderNode => {
+    let n: FolderNode | undefined = root;
+    for (const part of p ? p.split("/") : []) n = n?.folders.find((f) => f.name === part);
+    return n ?? root;
+  };
+  const cur = nodeAt(path);
+  const crumbs = path ? path.split("/") : [];
+
   const empty = root.folders.length === 0 && root.items.length === 0;
   return (
     <>
       <div className="vault-bar">
         <button className="chip" onClick={onNewFolder}><Icon name="folder" size={15} /> {t("New folder")}</button>
+        <div className="lang-toggle" role="group" aria-label="View">
+          <button aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")}><Icon name="rows" size={17} /></button>
+          <button aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")}><Icon name="grid" size={16} /></button>
+        </div>
       </div>
       {empty ? (
         <div className="empty">
@@ -521,8 +600,34 @@ function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc
           <h2>{t("No folders yet")}</h2>
           <p>{t("Create a folder or add an item to get started.")}</p>
         </div>
-      ) : (
+      ) : view === "list" ? (
         <div className="tree">{renderNode(root, 0)}</div>
+      ) : (
+        <div className="gvault">
+          <div className="gcrumb">
+            <button onClick={() => setPath("")} aria-current={!path || undefined}>{t("Root")}</button>
+            {crumbs.map((part, i) => (
+              <span key={i} className="gcrumb-seg">
+                <span className="gsep" aria-hidden>/</span>
+                <button onClick={() => setPath(crumbs.slice(0, i + 1).join("/"))} aria-current={i === crumbs.length - 1 || undefined}>{part}</button>
+              </span>
+            ))}
+          </div>
+          {cur.folders.length === 0 && cur.items.length === 0 ? (
+            <p className="gempty">{t("empty")}</p>
+          ) : (
+            <div className="ggrid">
+              {cur.folders.map((f) => (
+                <button key={`f:${f.path}`} className="gcell gfolder" onClick={() => setPath(f.path)}>
+                  <span className="gthumb"><Icon name="folder" size={30} /></span>
+                  <span className="gname">{f.name}</span>
+                  <span className="gcount">{f.items.length + f.folders.length || t("empty")}</span>
+                </button>
+              ))}
+              {cur.items.map((d) => <GridTile key={d.id} d={d} onOpen={onOpen} />)}
+            </div>
+          )}
+        </div>
       )}
     </>
   );
@@ -714,6 +819,8 @@ function Detail({
   const tm = typeMeta(d.type);
   const due = dueInfo(d.due_date);
   const fileUrl = d.drive_file_id ? `${location.origin}/api/docs/${d.id}/file` : null;
+  const isImage = !!d.drive_mime?.startsWith("image/") && !!fileUrl;
+  const [imgOk, setImgOk] = useState(true);
   return (
     <Sheet title={`${tm.emoji} ${t(tm.label)}`} onClose={onClose}>
       <div className="sheet-body">
@@ -723,6 +830,24 @@ function Detail({
             {[d.folder, d.tags.join(", ")].filter(Boolean).join(" · ") || t("No folder")}
           </div>
         </div>
+
+        {fileUrl &&
+          (isImage && imgOk ? (
+            <a className="preview-img" href={fileUrl} target="_blank" rel="noreferrer">
+              <img src={fileUrl} alt={d.title} onError={() => setImgOk(false)} />
+            </a>
+          ) : (
+            <a className="preview-file" href={fileUrl} target="_blank" rel="noreferrer">
+              <span className="preview-fico" aria-hidden>{tm.emoji}</span>
+              <span className="preview-fmeta">
+                <span className="preview-fname">{d.title}</span>
+                <span className="preview-fsub">
+                  {[d.drive_mime, fileSize(d.drive_size)].filter(Boolean).join(" · ") || t("View")}
+                </span>
+              </span>
+              <span className="preview-fopen" aria-hidden><Icon name="eye" size={18} /></span>
+            </a>
+          ))}
 
         {(d.amount != null || due) && (
           <div className="row" style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
@@ -744,16 +869,9 @@ function Detail({
           </div>
         )}
 
-        <div className="two-col">
-          {fileUrl && (
-            <a href={fileUrl} target="_blank" rel="noreferrer">
-              <button className="primary" style={{ width: "100%" }}><Icon name="eye" size={18} /> {t("View")}</button>
-            </a>
-          )}
-          <button className={fileUrl ? "" : "primary"} onClick={() => shareDoc(d, toast)} style={fileUrl ? undefined : { gridColumn: "1 / -1" }}>
-            <Icon name="share" size={18} /> {t("Share")}
-          </button>
-        </div>
+        <button className="primary" onClick={() => shareDoc(d, toast)} style={{ width: "100%" }}>
+          <Icon name="share" size={18} /> {t("Share")}
+        </button>
 
         <div className="two-col">
           <button onClick={() => onPatch({ starred: !d.starred })}>
@@ -948,6 +1066,7 @@ export default function App() {
   const [err, setErr] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("home");
   const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [menu, setMenu] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [scan, setScan] = useState(false);
@@ -991,6 +1110,14 @@ export default function App() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opened from the share sheet (/api/share redirects back with ?share=…): confirm + clean the URL.
+  useEffect(() => {
+    const s = new URLSearchParams(location.search).get("share");
+    if (!s) return;
+    history.replaceState({}, "", location.pathname);
+    showToast(s === "ok" ? "Added" : "Couldn't save.");
+  }, [showToast]);
 
   const sync = useCallback(async () => {
     setSyncing(true);
@@ -1093,12 +1220,17 @@ export default function App() {
   const folders = useMemo(() => allFolderPaths(docs), [docs]);
   const initial = (email || "?").trim().charAt(0).toUpperCase() || "?";
   const q = query.trim().toLowerCase();
+  const byType = useCallback(
+    (list: Doc[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter)),
+    [typeFilter],
+  );
+  const shown = useMemo(() => byType(items), [items, byType]);
   const results = useMemo(() => {
     if (!q) return null;
-    return items.filter((d) =>
+    return byType(items).filter((d) =>
       `${d.title} ${d.folder} ${d.content} ${d.tags.join(" ")} ${typeMeta(d.type).label}`.toLowerCase().includes(q),
     );
-  }, [items, q]);
+  }, [items, q, byType]);
 
   return (
     <Lang.Provider value={t}>
@@ -1138,6 +1270,15 @@ export default function App() {
       </header>
 
       <main className="app-body">
+        {!loading && !err && (tab === "home" || results) && (
+          <div className="filter-bar">
+            {FILTERS.map(([id, label]) => (
+              <button key={id} className="chip" aria-pressed={typeFilter === id} onClick={() => setTypeFilter(id)}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="view" key={loading ? "load" : err ? "err" : results ? "search" : tab}>
         {loading ? (
           <div className="skeleton">
@@ -1175,7 +1316,7 @@ export default function App() {
             </>
           )
         ) : tab === "home" ? (
-          <HomeView docs={items} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
+          <HomeView docs={shown} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
         ) : tab === "calendar" ? (
           <CalendarView items={items} onOpen={setDetail} onMove={setMovePick} />
         ) : (

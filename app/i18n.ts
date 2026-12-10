@@ -8,6 +8,7 @@ export const TE: Record<string, string> = {
   Home: "హోమ్", Calendar: "క్యాలెండర్", Vault: "ఖజానా",
   "Search your vault": "మీ ఖజానాలో వెతకండి",
   // home
+  All: "అన్నీ", Bills: "బిల్లులు", Files: "ఫైళ్లు", IDs: "ఐడీలు",
   Overdue: "గడువు మీరింది", "Due soon": "త్వరలో గడువు", "Due this week": "ఈ వారం గడువు",
   "Due this month": "ఈ నెల గడువు", Starred: "గుర్తుపెట్టినవి", Recent: "ఇటీవలివి", Results: "ఫలితాలు",
   "No matches": "సరిపోలలేదు",
