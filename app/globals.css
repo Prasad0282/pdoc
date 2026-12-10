@@ -631,6 +631,8 @@ button.danger { color: var(--danger); }
 .filter-bar { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0 0 0.6rem; scrollbar-width: none; }
 .filter-bar::-webkit-scrollbar { display: none; }
 .filter-bar .chip { flex: none; }
+.action-row[aria-pressed="true"] { color: var(--accent); }
+.action-row[aria-pressed="true"] span { font-weight: 650; }
 .action-row:disabled { opacity: 0.4; }
 .action-ico.danger { background: var(--danger-weak); color: var(--danger); border-color: transparent; }
 a.action-row { text-decoration: none; color: var(--ink); }

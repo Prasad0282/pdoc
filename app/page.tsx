@@ -70,6 +70,31 @@ function daysUntil(s: string | null): number | null {
   return d ? Math.round((d.getTime() - startOfToday().getTime()) / DAY) : null;
 }
 const fmtDate = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+// Added-on date + time for item rows (drops the year when it's this year).
+const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+// The calendar/day a doc belongs to: its due date, or the day it was added.
+const dayKeyOf = (d: Doc) => (d.due_date || d.created_at || "").slice(0, 10);
+const SORTS = [["new", "Newest"], ["old", "Oldest"], ["name", "Name"], ["due", "Due date"]] as const;
+const sortDocs = (list: Doc[], by: string): Doc[] => {
+  const s = list.slice();
+  if (by === "old") s.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  else if (by === "name") s.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+  else if (by === "due") s.sort((a, b) => (a.due_date || "9999-99-99").localeCompare(b.due_date || "9999-99-99"));
+  else s.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return s;
+};
 function dueInfo(s: string | null): { label: string; cls: string; overdue: boolean } | null {
   const n = daysUntil(s);
   if (n == null) return null;
@@ -193,6 +218,8 @@ function Icon({ name, size = 24 }: { name: string; size?: number }) {
     "chevron-r": "M9 6l6 6-6 6",
     rows: "M4 6h16M4 12h16M4 18h16",
     grid: "M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z",
+    filter: "M4 5h16l-6 7v5l-4 2v-7L4 5Z",
+    sort: "M8 4v16m0 0-3-3m3 3 3-3M16 20V4m0 0-3 3m3-3 3 3",
   };
   const fill: Record<string, string> = {
     "star-fill": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z",
@@ -216,7 +243,7 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   const t = useT();
   const tm = typeMeta(d.type);
   const due = dueInfo(d.due_date);
-  const sub = [t(tm.label), d.folder, d.tags.join(", ")].filter(Boolean).join(" · ");
+  const sub = [t(tm.label), d.folder, fmtWhen(d.created_at)].filter(Boolean).join(" · ");
   const onQuick = useContext(RowActions);
   const isImg = !!d.drive_mime?.startsWith("image/") && !!d.drive_file_id;
   const [imgOk, setImgOk] = useState(true);
@@ -313,8 +340,42 @@ function ItemRow({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
 }
 
 // ---------------------------------------------------------------- HOME
-function HomeView({ docs, onOpen, onAdd }: { docs: Doc[]; onOpen: (d: Doc) => void; onAdd: () => void }) {
+function HomeView({
+  docs,
+  flat,
+  flatTitle,
+  onOpen,
+  onAdd,
+}: {
+  docs: Doc[];
+  flat?: boolean;
+  flatTitle?: string;
+  onOpen: (d: Doc) => void;
+  onAdd: () => void;
+}) {
   const t = useT();
+
+  if (docs.length === 0)
+    return flat ? (
+      <div className="empty">
+        <div className="big">🔍</div>
+        <h2>{flatTitle}</h2>
+        <p>{t("No matches")}</p>
+      </div>
+    ) : (
+      <div className="empty">
+        <div className="big">🗂️</div>
+        <h2>{t("Your pocket vault is empty")}</h2>
+        <p>{t("Save a bill, a file, or an ID you need to find fast.")}</p>
+        <p style={{ marginTop: "1rem" }}>
+          <button className="primary" onClick={onAdd}>{t("Add your first item")}</button>
+        </p>
+      </div>
+    );
+
+  // A type filter is active → one flat, globally-sorted list instead of the home sections.
+  if (flat) return <Section title={flatTitle ?? ""} items={docs} onOpen={onOpen} />;
+
   const open = docs.filter((d) => d.due_date && !d.done);
   const overdue = open.filter((d) => (daysUntil(d.due_date) ?? 0) < 0).sort(byDue);
   const soon = open
@@ -325,24 +386,9 @@ function HomeView({ docs, onOpen, onAdd }: { docs: Doc[]; onOpen: (d: Doc) => vo
     .sort(byDue);
   const flagged = new Set([...overdue, ...soon].map((d) => d.id));
   const starred = docs.filter((d) => d.starred && !flagged.has(d.id));
-  const recent = [...docs]
-    .filter((d) => !flagged.has(d.id) && !d.starred)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 8);
+  const recent = docs.filter((d) => !flagged.has(d.id) && !d.starred).slice(0, 8);
 
   const dueSum = [...overdue, ...soon].reduce((s, d) => s + (d.amount ?? 0), 0);
-
-  if (docs.length === 0)
-    return (
-      <div className="empty">
-        <div className="big">🗂️</div>
-        <h2>{t("Your pocket vault is empty")}</h2>
-        <p>{t("Save a bill, a file, or an ID you need to find fast.")}</p>
-        <p style={{ marginTop: "1rem" }}>
-          <button className="primary" onClick={onAdd}>{t("Add your first item")}</button>
-        </p>
-      </div>
-    );
 
   return (
     <>
@@ -384,6 +430,45 @@ function Section({ title, items, onOpen }: { title: string; items: Doc[]; onOpen
   );
 }
 
+// compact bottom-sheet picker — one option per row, current one checked (Type / Sort)
+function OptionSheet({
+  title,
+  options,
+  value,
+  onPick,
+  onClose,
+}: {
+  title: string;
+  options: readonly (readonly [string, string])[];
+  value: string;
+  onPick: (v: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="sheet-body">
+        <div className="action-list compact">
+          {options.map(([id, label]) => (
+            <button
+              key={id}
+              className="action-row"
+              aria-pressed={value === id}
+              onClick={() => {
+                onPick(id);
+                onClose();
+              }}
+            >
+              <span style={{ flex: 1, textAlign: "left" }}>{t(label)}</span>
+              {value === id && <Icon name="check" size={18} />}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
 // ---------------------------------------------------------------- CALENDAR
 function CalendarView({ items, onOpen, onMove }: { items: Doc[]; onOpen: (d: Doc) => void; onMove: (d: Doc) => void }) {
   const t = useT();
@@ -394,8 +479,8 @@ function CalendarView({ items, onOpen, onMove }: { items: Doc[]; onOpen: (d: Doc
   const byDay = useMemo(() => {
     const map: Record<string, Doc[]> = {};
     for (const d of items) {
-      if (!d.due_date) continue;
-      const k = d.due_date.slice(0, 10);
+      const k = dayKeyOf(d); // due date, else the day it was added
+      if (!k) continue;
       (map[k] ??= []).push(d);
     }
     return map;
@@ -1067,6 +1152,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("new");
+  const [pick, setPick] = useState<"type" | "sort" | null>(null);
   const [menu, setMenu] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const [scan, setScan] = useState(false);
@@ -1224,13 +1311,15 @@ export default function App() {
     (list: Doc[]) => (typeFilter === "all" ? list : list.filter((d) => d.type === typeFilter)),
     [typeFilter],
   );
-  const shown = useMemo(() => byType(items), [items, byType]);
+  const shown = useMemo(() => sortDocs(byType(items), sortBy), [items, byType, sortBy]);
   const results = useMemo(() => {
     if (!q) return null;
-    return byType(items).filter((d) =>
+    const hits = byType(items).filter((d) =>
       `${d.title} ${d.folder} ${d.content} ${d.tags.join(" ")} ${typeMeta(d.type).label}`.toLowerCase().includes(q),
     );
-  }, [items, q, byType]);
+    return sortDocs(hits, sortBy);
+  }, [items, q, byType, sortBy]);
+  const typeLabel = FILTERS.find(([id]) => id === typeFilter)?.[1] ?? "All";
 
   return (
     <Lang.Provider value={t}>
@@ -1272,11 +1361,12 @@ export default function App() {
       <main className="app-body">
         {!loading && !err && (tab === "home" || results) && (
           <div className="filter-bar">
-            {FILTERS.map(([id, label]) => (
-              <button key={id} className="chip" aria-pressed={typeFilter === id} onClick={() => setTypeFilter(id)}>
-                {t(label)}
-              </button>
-            ))}
+            <button className="chip" aria-pressed={typeFilter !== "all"} onClick={() => setPick("type")}>
+              <Icon name="filter" size={15} /> {typeFilter === "all" ? t("Type") : t(typeLabel)}
+            </button>
+            <button className="chip" onClick={() => setPick("sort")}>
+              <Icon name="sort" size={15} /> {t(SORTS.find(([id]) => id === sortBy)?.[1] ?? "Newest")}
+            </button>
           </div>
         )}
         <div className="view" key={loading ? "load" : err ? "err" : results ? "search" : tab}>
@@ -1316,7 +1406,7 @@ export default function App() {
             </>
           )
         ) : tab === "home" ? (
-          <HomeView docs={shown} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
+          <HomeView docs={shown} flat={typeFilter !== "all"} flatTitle={t(typeLabel)} onOpen={setDetail} onAdd={() => setAddMenu(true)} />
         ) : tab === "calendar" ? (
           <CalendarView items={items} onOpen={setDetail} onMove={setMovePick} />
         ) : (
@@ -1453,6 +1543,13 @@ export default function App() {
 
       {folderModal && (
         <NewFolder folders={folders} onClose={() => setFolderModal(false)} onCreate={createFolderDoc} />
+      )}
+
+      {pick === "type" && (
+        <OptionSheet title={t("Type")} options={FILTERS} value={typeFilter} onPick={setTypeFilter} onClose={() => setPick(null)} />
+      )}
+      {pick === "sort" && (
+        <OptionSheet title={t("Sort")} options={SORTS} value={sortBy} onPick={setSortBy} onClose={() => setPick(null)} />
       )}
 
       {toast && <div className="toast">{t(toast)}</div>}
