@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import dynamic from "next/dynamic";
 import { useLang } from "./i18n";
 import { LangToggle } from "./LangToggle";
+import { docsUnderPath, rewriteUnder, isSelfOrDescendant } from "@/lib/folders";
 
 // Scanner pulls in opencv + jsPDF — load it only when opened, never on the fast main path.
 const Scanner = dynamic(() => import("./scanner"), { ssr: false });
@@ -631,7 +632,7 @@ function GridTile({ d, onOpen }: { d: Doc; onOpen: (d: Doc) => void }) {
   );
 }
 
-function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc) => void; onNewFolder: () => void }) {
+function VaultView({ docs, onOpen, onNewFolder, onFolderMenu }: { docs: Doc[]; onOpen: (d: Doc) => void; onNewFolder: () => void; onFolderMenu: (path: string) => void }) {
   const t = useT();
   const root = useMemo(() => buildTree(docs), [docs]);
   const [view, setView] = useState<"list" | "grid">("list");
@@ -652,17 +653,22 @@ function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc
         const count = f.items.length + f.folders.length;
         return (
           <div key={`f:${f.path}`}>
-            <button
-              className="tree-folder"
-              style={{ paddingLeft: `${depth * 1.15 + 0.35}rem` }}
-              aria-expanded={isOpen}
-              onClick={() => toggle(f.path)}
-            >
-              <span className={`tree-twist${isOpen ? " open" : ""}`} aria-hidden><Icon name="chevron-r" size={16} /></span>
-              <span className="tree-fico"><Icon name="folder" size={19} /></span>
-              <span className="tree-name">{f.name}</span>
-              <span className="tree-count">{count || t("empty")}</span>
-            </button>
+            <div className="tree-folder-row">
+              <button
+                className="tree-folder"
+                style={{ paddingLeft: `${depth * 1.15 + 0.35}rem` }}
+                aria-expanded={isOpen}
+                onClick={() => toggle(f.path)}
+              >
+                <span className={`tree-twist${isOpen ? " open" : ""}`} aria-hidden><Icon name="chevron-r" size={16} /></span>
+                <span className="tree-fico"><Icon name="folder" size={19} /></span>
+                <span className="tree-name">{f.name}</span>
+                <span className="tree-count">{count || t("empty")}</span>
+              </button>
+              <button className="tree-fdots" aria-label="Folder actions" onClick={() => onFolderMenu(f.path)}>
+                <Icon name="dots" size={18} />
+              </button>
+            </div>
             {isOpen && renderNode(f, depth + 1)}
           </div>
         );
@@ -718,11 +724,21 @@ function VaultView({ docs, onOpen, onNewFolder }: { docs: Doc[]; onOpen: (d: Doc
           ) : (
             <div className="ggrid">
               {cur.folders.map((f) => (
-                <button key={`f:${f.path}`} className="gcell gfolder" onClick={() => setPath(f.path)}>
+                <div
+                  key={`f:${f.path}`}
+                  className="gcell gfolder"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setPath(f.path)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPath(f.path); } }}
+                >
                   <span className="gthumb"><Icon name="folder" size={30} /></span>
                   <span className="gname">{f.name}</span>
                   <span className="gcount">{f.items.length + f.folders.length || t("empty")}</span>
-                </button>
+                  <button className="gdots" aria-label="Folder actions" onClick={(e) => { e.stopPropagation(); onFolderMenu(f.path); }}>
+                    <Icon name="dots" size={16} />
+                  </button>
+                </div>
               ))}
               {cur.items.map((d) => <GridTile key={d.id} d={d} onOpen={onOpen} />)}
             </div>
@@ -1158,16 +1174,18 @@ function MovePicker({
 // On-page "new folder" modal (replaces the browser prompt). Creates a real, possibly-nested folder.
 function NewFolder({
   folders,
+  initParent = "",
   onClose,
   onCreate,
 }: {
   folders: string[];
+  initParent?: string;
   onClose: () => void;
   onCreate: (name: string, parent: string) => void;
 }) {
   const t = useT();
   const [name, setName] = useState("");
-  const [parent, setParent] = useState("");
+  const [parent, setParent] = useState(initParent);
   return (
     <Sheet title={t("New folder")} onClose={onClose}>
       <form
@@ -1196,21 +1214,154 @@ function NewFolder({
   );
 }
 
+// 3-dot actions for a folder: create inside / rename / move / delete. Mirrors QuickActions.
+function FolderActions({
+  path,
+  folders,
+  onClose,
+  onNewInside,
+  onRename,
+  onMove,
+  onDelete,
+}: {
+  path: string;
+  folders: string[];
+  onClose: () => void;
+  onNewInside: () => void;
+  onRename: (leaf: string) => void;
+  onMove: (parent: string) => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  const leaf = path.split("/").at(-1) ?? path;
+  const parent = path.split("/").slice(0, -1).join("/");
+  const [view, setView] = useState<"menu" | "rename" | "move">("menu");
+  const [name, setName] = useState(leaf);
+  const dests = folders.filter((p) => !isSelfOrDescendant(path, p)); // can't move into itself
+  const title = view === "rename" ? t("Rename") : view === "move" ? `${t("Move")} · ${leaf}` : `📁 ${leaf}`;
+
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="sheet-body">
+        {view === "menu" && (
+          <div className="action-list compact">
+            <button className="action-row" onClick={onNewInside}>
+              <span className="action-ico"><Icon name="folder" size={22} /></span>
+              <span className="lbl grow"><span>{t("New folder inside")}</span></span>
+            </button>
+            <button className="action-row" onClick={() => { setName(leaf); setView("rename"); }}>
+              <span className="action-ico"><Icon name="pencil" size={22} /></span>
+              <span className="lbl grow"><span>{t("Rename")}</span></span>
+            </button>
+            <button className="action-row" onClick={() => setView("move")}>
+              <span className="action-ico"><Icon name="move" size={22} /></span>
+              <span className="lbl grow"><span>{t("Move")}</span></span>
+            </button>
+            <button className="action-row" onClick={onDelete}>
+              <span className="action-ico danger"><Icon name="trash" size={22} /></span>
+              <span className="lbl grow"><span style={{ color: "var(--danger)" }}>{t("Delete folder")}</span></span>
+            </button>
+          </div>
+        )}
+
+        {view === "rename" && (
+          <form
+            className="rename-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = name.trim();
+              if (v && v !== leaf) onRename(v);
+              onClose();
+            }}
+          >
+            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={100} aria-label={t("Name")} />
+            <div className="rename-foot">
+              <button type="button" className="ghost" onClick={() => setView("menu")}>{t("Cancel")}</button>
+              <button type="submit" className="primary" disabled={!name.trim()} style={{ flex: 1 }}>{t("Save")}</button>
+            </div>
+          </form>
+        )}
+
+        {view === "move" && (
+          <div className="action-list compact">
+            <button className="action-row" onClick={() => { onMove(""); onClose(); }} disabled={parent === ""}>
+              <span className="action-ico"><Icon name="home" size={22} /></span>
+              <span className="lbl"><span>{t("Root")}</span></span>
+            </button>
+            {dests.map((p) => (
+              <button key={p} className="action-row" onClick={() => { onMove(p); onClose(); }} disabled={p === parent}>
+                <span className="action-ico"><Icon name="folder" size={22} /></span>
+                <span className="lbl"><span>{p.split("/").at(-1)}</span>{p.includes("/") && <span className="sub">{p}</span>}</span>
+              </button>
+            ))}
+            <button className="sheet-back" onClick={() => setView("menu")}><Icon name="chevron-left" size={18} /> {t("Back")}</button>
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 // ---------------------------------------------------------------- sheet frame
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const drag = useRef({ y0: 0, dy: 0, active: false });
+
+  // Esc closes, and lock the page behind the sheet so a drag/scroll moves the
+  // sheet (or dismisses it) instead of scrolling the content underneath.
+  // position:fixed (not just overflow:hidden) is the only lock iOS Safari respects;
+  // we save/restore scrollY so there's no jump.
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    const y = window.scrollY;
+    const b = document.body.style;
+    const prev = { position: b.position, top: b.top, width: b.width, overflow: b.overflow };
+    b.position = "fixed";
+    b.top = `-${y}px`;
+    b.width = "100%";
+    b.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", h);
+      b.position = prev.position;
+      b.top = prev.top;
+      b.width = prev.width;
+      b.overflow = prev.overflow;
+      window.scrollTo(0, y);
+    };
   }, [onClose]);
+
+  // Swipe the grip/header down to dismiss (no need to hunt for the ✕).
+  const onDown = (e: React.PointerEvent) => {
+    drag.current = { y0: e.clientY, dy: 0, active: true };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (sheetRef.current) sheetRef.current.style.transition = "none";
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (!drag.current.active) return;
+    drag.current.dy = Math.max(0, e.clientY - drag.current.y0);
+    if (sheetRef.current) sheetRef.current.style.transform = `translateY(${drag.current.dy}px)`;
+  };
+  const onUp = () => {
+    if (!drag.current.active) return;
+    drag.current.active = false;
+    const el = sheetRef.current;
+    if (!el) return;
+    el.style.transition = "";
+    if (drag.current.dy > 90) onClose();
+    else el.style.transform = "";
+  };
+
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} />
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-grip" />
-        <div className="sheet-head">
-          <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={22} /></button>
+      <div ref={sheetRef} className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-handle" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <div className="sheet-grip" />
+          <div className="sheet-head">
+            <h2>{title}</h2>
+            <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onClick={onClose} aria-label="Close"><Icon name="close" size={22} /></button>
+          </div>
         </div>
         {children}
       </div>
@@ -1235,6 +1386,8 @@ export default function App() {
   const [scan, setScan] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [folderModal, setFolderModal] = useState(false);
+  const [folderInitParent, setFolderInitParent] = useState("");
+  const [folderMenu, setFolderMenu] = useState<string | null>(null);
   const [movePick, setMovePick] = useState<Doc | null>(null);
   const [compose, setCompose] = useState<Doc | "new" | null>(null);
   const [composeInit, setComposeInit] = useState<{ file?: File; type?: string; folder?: string; title?: string }>({});
@@ -1362,6 +1515,7 @@ export default function App() {
   };
   const createFolder = () => {
     setAddMenu(false);
+    setFolderInitParent("");
     setFolderModal(true);
   };
   const createFolderDoc = useCallback(
@@ -1395,6 +1549,54 @@ export default function App() {
   const live = useMemo(() => docs.filter((d) => !isBinned(d)), [docs]);
   const items = useMemo(() => live.filter((d) => d.type !== "folder"), [live]);
   const folders = useMemo(() => allFolderPaths(live), [live]);
+
+  // Folder ops rewrite the stored path of the folder marker + every descendant via PATCH.
+  // ponytail: one PATCH per affected doc (fine for a ≤5-user vault); cross-owner items a
+  // non-admin can't edit will be skipped by the API — rare in a family vault.
+  const relocateFolder = useCallback(
+    (path: string, to: string, msg: string) => {
+      if (to === path) return;
+      if (live.some((d) => d.type === "folder" && folderPathOf(d) === to)) {
+        showToast("Folder exists");
+        return;
+      }
+      for (const d of docsUnderPath(live, path)) void patchDoc(d.id, rewriteUnder(d, path, to));
+      showToast(msg);
+    },
+    [live, patchDoc, showToast],
+  );
+  const renameFolder = useCallback(
+    (path: string, leaf: string) => relocateFolder(path, [...path.split("/").slice(0, -1), leaf].join("/"), "Renamed"),
+    [relocateFolder],
+  );
+  const moveFolder = useCallback(
+    (path: string, parent: string) => {
+      if (isSelfOrDescendant(path, parent)) {
+        showToast("Can't move into itself");
+        return;
+      }
+      const leaf = path.split("/").at(-1) ?? path;
+      relocateFolder(path, parent ? `${parent}/${leaf}` : leaf, "Moved");
+    },
+    [relocateFolder, showToast],
+  );
+  const deleteFolder = useCallback(
+    (path: string) => {
+      const under = docsUnderPath(live, path);
+      const n = under.filter((d) => d.type !== "folder").length;
+      if (n > 0 && !confirm(`${t("Move folder to bin?")} (${n})`)) return;
+      const snap = under.map((d) => ({ id: d.id, tags: d.tags.filter((x) => x !== BIN_TAG) }));
+      for (const s of snap) void patchDoc(s.id, { tags: [...s.tags, BIN_TAG] });
+      setUndo({ msg: "Folder moved to bin", fn: () => { for (const s of snap) void patchDoc(s.id, { tags: s.tags }); } });
+      window.setTimeout(() => setUndo(null), 6000);
+    },
+    [live, patchDoc, t],
+  );
+  const newFolderInside = useCallback((path: string) => {
+    setFolderMenu(null);
+    setFolderInitParent(path);
+    setFolderModal(true);
+  }, []);
   const quickDoc = openId ? docs.find((d) => d.id === openId) ?? null : null;
   const initial = (email || "?").trim().charAt(0).toUpperCase() || "?";
   const q = query.trim().toLowerCase();
@@ -1501,7 +1703,7 @@ export default function App() {
         ) : tab === "calendar" ? (
           <CalendarView items={items} onOpen={setDetail} onMove={setMovePick} />
         ) : (
-          <VaultView docs={live} onOpen={setDetail} onNewFolder={() => setFolderModal(true)} />
+          <VaultView docs={live} onOpen={setDetail} onNewFolder={() => { setFolderInitParent(""); setFolderModal(true); }} onFolderMenu={setFolderMenu} />
         )}
         </div>
       </main>
@@ -1632,7 +1834,24 @@ export default function App() {
       )}
 
       {folderModal && (
-        <NewFolder folders={folders} onClose={() => setFolderModal(false)} onCreate={createFolderDoc} />
+        <NewFolder
+          folders={folders}
+          initParent={folderInitParent}
+          onClose={() => { setFolderModal(false); setFolderInitParent(""); }}
+          onCreate={createFolderDoc}
+        />
+      )}
+
+      {folderMenu !== null && (
+        <FolderActions
+          path={folderMenu}
+          folders={folders}
+          onClose={() => setFolderMenu(null)}
+          onNewInside={() => newFolderInside(folderMenu)}
+          onRename={(leaf) => renameFolder(folderMenu, leaf)}
+          onMove={(parent) => moveFolder(folderMenu, parent)}
+          onDelete={() => { deleteFolder(folderMenu); setFolderMenu(null); }}
+        />
       )}
 
       {pick === "type" && (

@@ -20,6 +20,9 @@ export const TE: Record<string, string> = {
   "No folders yet": "ఇంకా ఫోల్డర్‌లు లేవు",
   "Create a folder or add an item to get started.": "ప్రారంభించడానికి ఫోల్డర్ సృష్టించండి లేదా అంశం చేర్చండి.",
   "New folder": "కొత్త ఫోల్డర్", "Create folder": "ఫోల్డర్ సృష్టించు", "Folder name": "ఫోల్డర్ పేరు",
+  "New folder inside": "లోపల కొత్త ఫోల్డర్", "Delete folder": "ఫోల్డర్ తొలగించు",
+  "Move folder to bin?": "ఫోల్డర్‌ను బిన్‌కు తరలించాలా?", "Folder moved to bin": "ఫోల్డర్ బిన్‌కు తరలించబడింది",
+  Renamed: "పేరు మార్చబడింది", "Can't move into itself": "దానిలోకే తరలించలేరు",
   Inside: "లోపల", "Root (top level)": "రూట్ (పై స్థాయి)", Root: "రూట్", empty: "ఖాళీ",
   // add menu
   Add: "చేర్చు", "Scan document": "డాక్యుమెంట్ స్కాన్ చేయి", "Upload file": "ఫైల్ అప్‌లోడ్ చేయి",

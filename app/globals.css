@@ -83,6 +83,16 @@
     --fab-glow: 0 0 0 1px var(--accent-line), 0 8px 22px oklch(0.58 0.18 262 / 0.3), var(--shadow-2);
 }
 
+/* tablet / iPad — the whole shell is sized from --app-w (app, tabbar, fab,
+   sheets, menus, vault grid). Widening it scales everything coherently and
+   the auto-fill grids gain columns; no per-component layout changes needed. */
+@media (min-width: 768px) {
+  :root { --app-w: 640px; }
+}
+@media (min-width: 1024px) {
+  :root { --app-w: 740px; }
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -456,10 +466,12 @@ button.danger { color: var(--danger); }
   max-height: 92dvh; display: flex; flex-direction: column;
   animation: slide-up 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: var(--line-2); margin: 0.6rem auto 0.2rem; flex: none; }
-.sheet-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 1.1rem 0.6rem; }
+.sheet-handle { flex: none; touch-action: none; cursor: grab; }
+.sheet-handle:active { cursor: grabbing; }
+.sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: var(--line-2); margin: 0.5rem auto 0.1rem; }
+.sheet-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 1.1rem 0.5rem; }
 .sheet-head h2 { flex: 1; font-family: var(--font-display); font-size: 1.15rem; font-weight: 650; letter-spacing: -0.02em; }
-.sheet-body { overflow-y: auto; padding: 0.25rem 1.1rem calc(env(safe-area-inset-bottom) + 1.1rem); display: flex; flex-direction: column; gap: 0.8rem; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0.25rem 1.1rem calc(env(safe-area-inset-bottom) + 0.6rem); display: flex; flex-direction: column; gap: 0.7rem; }
 .field { display: grid; gap: 0.32rem; }
 .field > label { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
@@ -668,6 +680,14 @@ a.action-row { text-decoration: none; color: var(--ink); }
 .tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.01em; }
 .tree-count { flex: none; font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-3); }
 .tree-item .item { padding-top: 0.65rem; padding-bottom: 0.65rem; min-height: 54px; }
+.tree-folder-row { display: flex; align-items: center; }
+.tree-folder-row .tree-folder { flex: 1; min-width: 0; }
+.tree-fdots {
+  flex: none; width: 34px; height: 34px; min-height: 34px; padding: 0; margin-right: 0.1rem;
+  display: grid; place-items: center; border: none; background: transparent; box-shadow: none;
+  color: var(--ink-3); border-radius: var(--r-full);
+}
+.tree-fdots:active { background: var(--surface-2); transform: none; }
 
 /* vault: New-folder chip left, view switch right */
 .vault-bar { justify-content: space-between; align-items: center; }
