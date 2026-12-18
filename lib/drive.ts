@@ -2,6 +2,8 @@ import { drive as driveApi, type drive_v3 } from "@googleapis/drive";
 import { OAuth2Client } from "google-auth-library";
 import { Readable } from "node:stream";
 import { env } from "./env";
+import { DEV_LOCAL } from "./devmode";
+import * as local from "./local-store";
 import { googleAuth } from "./sheets";
 
 let _drive: drive_v3.Drive | null = null;
@@ -22,6 +24,7 @@ export async function uploadFileAsUser(
   mimeType: string,
   data: Buffer,
 ): Promise<UploadedFile> {
+  if (DEV_LOCAL) return local.putFile(name, mimeType, data);
   const auth = new OAuth2Client();
   auth.setCredentials({ access_token: accessToken });
   const drv = driveApi({ version: "v3", auth });
@@ -41,6 +44,7 @@ export async function uploadFileAsUser(
 }
 
 export async function getFileMeta(fileId: string) {
+  if (DEV_LOCAL) return local.fileMeta(fileId);
   const res = await client().files.get({
     fileId,
     fields: "id, name, mimeType, size",
@@ -51,6 +55,7 @@ export async function getFileMeta(fileId: string) {
 
 /** Web ReadableStream of the file bytes, for streaming straight into a Response. */
 export async function getFileWebStream(fileId: string): Promise<ReadableStream> {
+  if (DEV_LOCAL) return local.fileStream(fileId);
   const res = await client().files.get(
     { fileId, alt: "media", supportsAllDrives: true },
     { responseType: "stream" },
@@ -59,5 +64,6 @@ export async function getFileWebStream(fileId: string): Promise<ReadableStream> 
 }
 
 export async function deleteFile(fileId: string): Promise<void> {
+  if (DEV_LOCAL) return local.removeFile(fileId);
   await client().files.delete({ fileId, supportsAllDrives: true });
 }

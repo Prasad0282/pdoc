@@ -17,6 +17,24 @@ Google Sheet = metadata index (source of truth), Vercel = host. No passwords any
 Revocation is immediate: disabling a user or revoking a passkey takes effect on the next
 request (the session re-checks `active` from cache, not just at cookie expiry).
 
+### Two lifetimes, so the installed app stays an app
+
+The cookie and the access it grants expire separately:
+
+| | Default | Controls |
+|---|---|---|
+| `SESSION_TTL_SECONDS` | 3 days | How long one passkey unlock grants access |
+| `DEVICE_TTL_SECONDS` | 30 days | How long the cookie lives — how long the device stays remembered |
+
+When access lapses, `applyAccessWindow` demotes the session `full → google_ok` while keeping
+the remembered email, so the user lands on `/unlock` (passkey, **inside** the app) rather
+than `/login` (Google OAuth, which throws an installed PWA out into Chrome/Safari and
+strands the user there). Only when the cookie itself expires is a full Google sign-in needed.
+
+Raising `SESSION_TTL_SECONDS` trades security for convenience: it is how long a found,
+unlocked phone has access without a biometric prompt. Lower it if that matters more than
+the prompts.
+
 ## Performance (why pages load instantly)
 
 - Pages are **static shells** — zero Google work on render; one client fetch for data.
@@ -82,6 +100,28 @@ npm test         # ACL + row-mapping self-checks
 npm run typecheck
 npm run build
 ```
+
+### Local mode — no Google, no passkey
+
+For UI work you don't want to hit the real Sheet, the real Drive, or a real sign-in.
+`NEXT_PUBLIC_DEV_LOCAL=true` in `.env.local` (already set) swaps both Google boundaries
+for files under `.devdata/` (gitignored) and puts two one-tap sign-in buttons on `/login`:
+
+| Account | Role | Sees |
+|---|---|---|
+| `admin@local.test` | admin | everything, plus the Admin panel |
+| `user@local.test` | user | the shared vault, minus other people's private items |
+
+`.devdata/sheet.json` is the Sheet; `.devdata/files/` holds the blobs. It seeds itself on
+first read with ~28 realistic items (overdue and upcoming bills, IDs, notes, nested folders,
+image and PDF attachments), with dates generated relative to today. Delete `.devdata/` to
+get a fresh set.
+
+**This cannot reach production.** `lib/devmode.ts` requires `NODE_ENV !== "production"`,
+and `next build` sets `NODE_ENV=production`, so a deployed bundle has the flag compiled to
+`false`: the dev buttons are tree-shaken out of the client bundle, `/api/auth/dev` is not in
+the middleware's public list (so it 401s before the handler), and the handler itself 404s.
+Verified against a production build. Leave `NEXT_PUBLIC_DEV_LOCAL` unset in Vercel.
 
 ## 4. Deploy to Vercel
 

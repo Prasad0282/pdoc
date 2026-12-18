@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLang } from "../i18n";
 import { LangToggle } from "../LangToggle";
+import { DEV_LOCAL } from "@/lib/devmode";
 
 const COPY = {
   en: {
@@ -103,6 +104,15 @@ function Login() {
             <GoogleG />
             <span>{c.cta}</span>
           </a>
+          {DEV_LOCAL && (
+            <div className="dev-login">
+              <span className="dev-login-tag">Local dev</span>
+              <div className="dev-login-btns">
+                <a className="land-btn" href="/api/auth/dev?as=admin">Sign in as Admin</a>
+                <a className="land-btn" href="/api/auth/dev?as=user">Sign in as User</a>
+              </div>
+            </div>
+          )}
           <p className="land-foot">{c.foot}</p>
         </div>
       </div>

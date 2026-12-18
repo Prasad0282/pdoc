@@ -29,6 +29,11 @@ const PUBLIC_PREFIXES = [
   "/login",
   "/api/auth/google", // OAuth start + callback
   "/api/health",
+  // Local dev sign-in. Inlined at build time; `next build` sets NODE_ENV=production,
+  // so a deployed bundle never contains this entry.
+  ...(process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_DEV_LOCAL === "true"
+    ? ["/api/auth/dev"]
+    : []),
 ];
 
 function isPublic(path: string): boolean {

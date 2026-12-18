@@ -5,7 +5,12 @@ import { z } from "zod";
 const schema = z.object({
   APP_URL: z.string().url(),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be >= 32 chars"),
-  SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(43200),
+  // How long a passkey unlock grants access before the app asks for the biometric again.
+  SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(259200), // 3 days
+  // How long the cookie itself lives, i.e. how long this device stays remembered. Only
+  // this cookie keeps re-entry on the in-app passkey screen; once it is gone the only way
+  // back is Google OAuth, which leaves an installed PWA for the system browser.
+  DEVICE_TTL_SECONDS: z.coerce.number().int().positive().default(2592000), // 30 days
 
   GOOGLE_SERVICE_ACCOUNT_JSON_B64: z.string().min(1),
   SHEET_ID: z.string().min(1),

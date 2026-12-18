@@ -61,6 +61,11 @@ export default function Unlock() {
           <button className="primary" onClick={() => void run()}>
             Try again
           </button>
+          {/* Without this the screen is a dead end: a lost or replaced device can never
+              get past the passkey prompt, and there is no route back to full sign-in. */}
+          <p>
+            <a href="/login">Sign in another way</a>
+          </p>
         </div>
       )}
     </main>

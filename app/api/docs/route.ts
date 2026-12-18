@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { getIndex, invalidateIndex } from "@/lib/cache";
+import { DEV_LOCAL } from "@/lib/devmode";
 import { decrypt } from "@/lib/crypto";
 import { uploadFileAsUser } from "@/lib/drive";
 import { userAccessToken } from "@/lib/google-oauth";
@@ -57,14 +58,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "file too large (max 4MB)" }, { status: 413 });
     }
     // Upload as the user (their Drive, their quota). Requires a stored refresh token.
-    const enc = await getRefreshEnc(user.email);
-    if (!enc) {
+    const enc = DEV_LOCAL ? "" : await getRefreshEnc(user.email);
+    if (!enc && !DEV_LOCAL) {
       return NextResponse.json(
         { error: "Drive not connected — sign out and sign in again to grant Drive access" },
         { status: 409 },
       );
     }
-    const accessToken = await userAccessToken(decrypt(enc));
+    const accessToken = DEV_LOCAL ? "" : await userAccessToken(decrypt(enc!));
     const up = await uploadFileAsUser(
       accessToken,
       file.name || input.title,

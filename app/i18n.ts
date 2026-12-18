@@ -24,9 +24,14 @@ export const TE: Record<string, string> = {
   "Move folder to bin?": "ఫోల్డర్‌ను బిన్‌కు తరలించాలా?", "Folder moved to bin": "ఫోల్డర్ బిన్‌కు తరలించబడింది",
   Renamed: "పేరు మార్చబడింది", "Can't move into itself": "దానిలోకే తరలించలేరు",
   Inside: "లోపల", "Root (top level)": "రూట్ (పై స్థాయి)", Root: "రూట్", empty: "ఖాళీ",
-  // add menu
-  Add: "చేర్చు", "Scan document": "డాక్యుమెంట్ స్కాన్ చేయి", "Upload file": "ఫైల్ అప్‌లోడ్ చేయి",
-  "Take photo": "ఫోటో తీయి", "New entry": "కొత్త ఎంట్రీ",
+  // capture
+  Add: "చేర్చు", Attach: "జత చేయి", Scan: "స్కాన్", Photo: "ఫోటో",
+  "More options": "మరిన్ని ఎంపికలు", "Fewer options": "తక్కువ ఎంపికలు", Remove: "తీసివేయి",
+  // viewer
+  Close: "మూసివేయి", ID: "ఐడీ", "Edit details": "వివరాలు సవరించు",
+  // move picker
+  "Move to": "ఇక్కడికి తరలించు", "Already in": "ఇప్పటికే ఇందులో ఉంది", "No folders in here.": "ఇందులో ఫోల్డర్‌లు లేవు.",
+  "This file type can't be previewed.": "ఈ ఫైల్ రకాన్ని ప్రివ్యూ చేయలేం.",
   // actions
   Open: "తెరువు", Copy: "కాపీ", Download: "డౌన్‌లోడ్", Share: "షేర్ చేయి", Move: "తరలించు",
   Star: "గుర్తుపెట్టు", Unstar: "గుర్తు తీసివేయి", Delete: "తొలగించు", Edit: "సవరించు", View: "చూడు",

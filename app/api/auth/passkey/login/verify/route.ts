@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { credentialsFor, invalidateCreds } from "@/lib/cache";
 import { clientIp } from "@/lib/ratelimit";
-import { getSession } from "@/lib/session";
+import { getSession, grantFullAccess } from "@/lib/session";
 import { appendAudit, saveCredential } from "@/lib/store";
 import { verifyAuth } from "@/lib/webauthn";
 
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   await saveCredential(cred);
   await invalidateCreds();
 
-  session.stage = "full";
+  grantFullAccess(session);
   await session.save();
   await appendAudit({
     email,

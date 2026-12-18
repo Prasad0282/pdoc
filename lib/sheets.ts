@@ -1,6 +1,8 @@
 import { sheets as sheetsApi, type sheets_v4 } from "@googleapis/sheets";
 import { GoogleAuth } from "google-auth-library";
 import { env } from "./env";
+import { DEV_LOCAL } from "./devmode";
+import * as local from "./local-store";
 
 // Module-level singletons. On a warm serverless instance these are reused, so the
 // service-account token is fetched once and cached by google-auth-library — not per request.
@@ -43,6 +45,7 @@ function colLetter(n: number): string {
 
 /** All data rows of a tab (header row skipped). */
 export async function getTabValues(tab: string): Promise<string[][]> {
+  if (DEV_LOCAL) return local.getTabValues(tab);
   const res = await client().spreadsheets.values.get({
     spreadsheetId: env.SHEET_ID,
     range: `${tab}!A2:Z`,
@@ -51,6 +54,7 @@ export async function getTabValues(tab: string): Promise<string[][]> {
 }
 
 export async function appendRow(tab: string, row: string[]): Promise<void> {
+  if (DEV_LOCAL) return local.appendRow(tab, row);
   await client().spreadsheets.values.append({
     spreadsheetId: env.SHEET_ID,
     range: `${tab}!A1`,
@@ -62,6 +66,7 @@ export async function appendRow(tab: string, row: string[]): Promise<void> {
 
 /** 1-based sheet row number of the first row whose column A equals `id`, else null. */
 export async function findRowNumberByColA(tab: string, id: string): Promise<number | null> {
+  if (DEV_LOCAL) return local.findRowNumberByColA(tab, id);
   const res = await client().spreadsheets.values.get({
     spreadsheetId: env.SHEET_ID,
     range: `${tab}!A2:A`,
@@ -72,6 +77,7 @@ export async function findRowNumberByColA(tab: string, id: string): Promise<numb
 }
 
 export async function updateRow(tab: string, rowNumber: number, values: string[]): Promise<void> {
+  if (DEV_LOCAL) return local.updateRow(tab, rowNumber, values);
   const last = colLetter(values.length);
   await client().spreadsheets.values.update({
     spreadsheetId: env.SHEET_ID,
@@ -98,6 +104,7 @@ async function getSheetId(tab: string): Promise<number> {
 }
 
 export async function deleteRow(tab: string, rowNumber: number): Promise<void> {
+  if (DEV_LOCAL) return local.deleteRow(tab, rowNumber);
   const sheetId = await getSheetId(tab);
   await client().spreadsheets.batchUpdate({
     spreadsheetId: env.SHEET_ID,

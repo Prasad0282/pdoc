@@ -31,11 +31,28 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 
+// The raw-bytes endpoint. Two reasons this needs its own rule:
+//  1. headers() here overrides a Route Handler's own CSP, so the strict
+//     "default-src 'none'; sandbox" the file route sets was being replaced by the app
+//     CSP and never actually applied. It is restored here, where it does take effect.
+//  2. frame-ancestors 'none' + X-Frame-Options: DENY blocked us from previewing a PDF
+//     inside the app, forcing every file open into a new browser tab. 'self' lets our
+//     own origin frame the bytes while still blocking every third-party framer.
+const fileHeaders = [
+  ...securityHeaders.filter((h) => h.key !== "Content-Security-Policy" && h.key !== "X-Frame-Options"),
+  { key: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-ancestors 'self'" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+];
+
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // Later entries win on a key collision, so the file rule must come second.
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/api/docs/:id/file", headers: fileHeaders },
+    ];
   },
 };
 
