@@ -71,5 +71,11 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   // Skip static assets entirely so navigation/asset loads never pay middleware cost.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|manifest.webmanifest|icon-192.png|icon-512.png|apple-touch-icon.png).*)"],
+  // Matched by extension, not by filename: the old hardcoded list silently sent every
+  // newly added icon through the auth gate, so logged-out browsers got a 307 to /login
+  // instead of a favicon. Stored documents are served from /api/docs/<id>/file, which has
+  // no extension, so nothing private is exempted here.
+  matcher: [
+    "/((?!_next/static|_next/image|robots.txt|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|txt|xml|webmanifest)$).*)",
+  ],
 };
